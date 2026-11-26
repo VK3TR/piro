@@ -24,6 +24,7 @@ class StubCivDriver extends EventEmitter {
   }
   async enableScopeOutput() {
     this.enableCalls++;
+    if (this.enableShouldThrow) throw new Error('CI-V request timed out (stub)');
   }
   async disableScopeOutput() {
     this.disableCalls++;
@@ -88,6 +89,8 @@ function check(cond, msg) {
     failures++;
   }
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function testCenterModeRoundTrip() {
   console.log('\n-- center-mode line: broadcast + client-side decode round-trip --');
@@ -216,11 +219,145 @@ async function testStartStop() {
   await server.close();
 }
 
+async function testWatchdogReEnablesAfterStall() {
+  console.log('\n-- watchdog re-enables scope output after the waveform stalls --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  check(civ.enableCalls === 1, 'start() enabled scope output once');
+  // No lines arrive: past the stale window the watchdog re-enables output.
+  await sleep(140);
+  check(civ.enableCalls >= 2, 'watchdog re-enabled scope output after the stall');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testWatchdogQuietWhileStreaming() {
+  console.log('\n-- watchdog does NOT re-enable while lines keep arriving --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  const line = { mode: SCOPE_MODE.CENTER, mainSub: 0, centerFreq: 14000000, span: 25000, points: Buffer.from([1]) };
+  const t = setInterval(() => civ.emit('scope-line', line), 15); // stay fresh
+  await sleep(130);
+  clearInterval(t);
+  check(civ.enableCalls === 1, 'no re-enable while the waveform is flowing');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testWatchdogSkipsWhileTransmitting() {
+  console.log('\n-- watchdog does NOT re-enable while transmitting, recovers after --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  server.state.ptt = true; // keyed: the radio legitimately stops the scope
+  await sleep(140);
+  check(civ.enableCalls === 1, 'no re-enable while keyed (TX pauses the scope)');
+  server.state.ptt = false; // unkeyed: a continued silence is now a real stall
+  await sleep(140);
+  check(civ.enableCalls >= 2, 're-enabled once the stall outlasts TX');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testWatchdogSkipsWhileCwKeying() {
+  console.log('\n-- watchdog respects the aggregate transmitting guard (CW keyer) --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  // CW text/paddle keys the radio without PTT; server.transmitting still reports it.
+  server.state.cwKeying = true;
+  await sleep(140);
+  check(civ.enableCalls === 1, 'no re-enable while the CW keyer is sending (ptt stays false)');
+  server.state.cwKeying = false;
+  await sleep(140);
+  check(civ.enableCalls >= 2, 're-enabled once the CW send ends');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testWatchdogRecoversAfterRadioReturns() {
+  console.log('\n-- full power-cycle: output dies (no lines), watchdog re-enables, lines resume, watchdog settles --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  // Radio off / scope output dropped: no scope-line events arrive at all.
+  // (NB: a quiet band is NOT this -- a live radio still streams a flat line.)
+  await sleep(120);
+  check(civ.enableCalls >= 2, 'watchdog re-enabled while the scope output was dead');
+  // Radio back: the re-enabled output starts streaming waveform lines again.
+  const line = { mode: SCOPE_MODE.CENTER, mainSub: 0, centerFreq: 14000000, span: 25000, points: Buffer.from([1]) };
+  const t = setInterval(() => civ.emit('scope-line', line), 10);
+  await sleep(120); // let streaming settle (absorb any transitional re-enable)
+  const settled = civ.enableCalls;
+  await sleep(120); // steady streaming -- expect no further re-enables
+  clearInterval(t);
+  check(civ.enableCalls === settled, 'watchdog stops re-enabling once lines resume (radio recovered)');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testScopeReportsEnabledOnFirstFrame() {
+  console.log('\n-- scope is reported enabled once the first frame actually flows --');
+  const civ = new StubCivDriver();
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  await bridge.start();
+  check(!(server.state.scope && server.state.scope.enabled), 'not reported enabled before any frame');
+  civ.emit('scope-line', { mode: SCOPE_MODE.CENTER, mainSub: 0, centerFreq: 1, span: 1, points: Buffer.from([1]) });
+  check(server.state.scope && server.state.scope.enabled === true, 'reported enabled after the first frame');
+  await bridge.stop();
+  await server.close();
+}
+
+async function testWatchdogArmsWhenInitialEnableFails() {
+  console.log('\n-- start() arms the watchdog even when the initial enable fails (radio off at startup) --');
+  const civ = new StubCivDriver();
+  civ.enableShouldThrow = true; // radio unresponsive at startup
+  const server = new ControlServer({ civ, port: 0 });
+  await server.listen();
+  const bridge = new ScopeBridge({ civ, controlServer: server, staleMs: 40, checkMs: 15 });
+  let threw = false;
+  try { await bridge.start(); } catch { threw = true; }
+  check(threw === false, 'start() does not throw when the initial enable fails');
+  check(!(server.state.scope && server.state.scope.enabled), 'scope not reported enabled while no frames flow');
+  await sleep(120);
+  check(civ.enableCalls >= 2, 'watchdog keeps retrying enableScopeOutput while the radio is down');
+  // Radio responds: enable succeeds and the scope starts streaming.
+  civ.enableShouldThrow = false;
+  const line = { mode: SCOPE_MODE.CENTER, mainSub: 0, centerFreq: 14000000, span: 25000, points: Buffer.from([1]) };
+  const t = setInterval(() => civ.emit('scope-line', line), 10);
+  await sleep(120);
+  clearInterval(t);
+  check(server.state.scope && server.state.scope.enabled === true, 'scope self-heals (reported enabled once frames flow) without a restart');
+  await bridge.stop();
+  await server.close();
+}
+
 async function run() {
   await testCenterModeRoundTrip();
   await testFixedModeRoundTrip();
   await testAudioAndScopeCoexist();
   await testStartStop();
+  await testWatchdogReEnablesAfterStall();
+  await testWatchdogQuietWhileStreaming();
+  await testWatchdogSkipsWhileTransmitting();
+  await testWatchdogSkipsWhileCwKeying();
+  await testWatchdogRecoversAfterRadioReturns();
+  await testScopeReportsEnabledOnFirstFrame();
+  await testWatchdogArmsWhenInitialEnableFails();
 
   if (failures > 0) {
     console.error(`\n${failures} test(s) failed.`);
