@@ -957,18 +957,14 @@ async function main() {
 
   if (SCOPE_ENABLED) {
     scopeBridge = new ScopeBridge({ civ, controlServer });
-    try {
-      await scopeBridge.start();
-      controlServer.setScopeInfo({ enabled: true });
-      console.log('Scope output enabled; broadcasting scope-line frames to clients.');
-    } catch (err) {
-      controlServer.setScopeInfo({ enabled: false });
-      console.error(
-        '[scope] Radio rejected the enable-scope commands:',
-        err.message,
-        '\n         Scope will stay disabled for this session. See docs/civ-notes.md.'
-      );
-    }
+    // enabled flips to true in ScopeBridge once scope frames actually flow --
+    // including when the watchdog brings the scope up after the radio was off
+    // at startup, so a startup during a radio outage is no longer a dead end
+    // (it used to stay 'disabled for this session'). start() arms the watchdog
+    // and never throws on an initial-enable failure.
+    controlServer.setScopeInfo({ enabled: false });
+    await scopeBridge.start();
+    console.log('Scope bridge started; output is (re)enabled automatically whenever the radio responds.');
   } else {
     controlServer.setScopeInfo({ enabled: false });
     console.log('CIV_SCOPE_ENABLED not set; spectrum scope disabled.');
