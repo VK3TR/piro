@@ -487,9 +487,17 @@ const freqDigitsEl = document.getElementById('freq-digits');
 const freqVernierStrip = document.getElementById('freq-vernier-strip');
 // Functions panel starts expanded on wide screens and collapsed on phones
 // (it is a long list of DSP toggles); the operator taps its header to toggle.
+// On desktop the summary is hidden by CSS, so the panel MUST be open there or
+// the controls are unreachable -- force it open whenever we cross to >= 900px
+// (at startup and on later resizes), not just once at load.
 const functionsDetails = document.getElementById('functions-details');
-if (functionsDetails && window.matchMedia('(min-width: 900px)').matches) {
-  functionsDetails.open = true;
+if (functionsDetails) {
+  const desktopFunctions = window.matchMedia('(min-width: 900px)');
+  const openFunctionsOnDesktop = () => {
+    if (desktopFunctions.matches) functionsDetails.open = true;
+  };
+  openFunctionsOnDesktop();
+  desktopFunctions.addEventListener('change', openFunctionsOnDesktop);
 }
 const bandsEl = document.getElementById('bands');
 const modesEl = document.getElementById('modes');
@@ -1428,10 +1436,18 @@ function suppressIncomingFreq() {
 // End a gesture: let CI-V echoes settle, flush the final value, and do one
 // full display update (band/mode/FT8/WSPR side-effects skipped mid-gesture).
 function settleScrub() {
+  wheelEndTimer = null; // this fires at the end of a wheel gesture; mark it done
   scrubIgnoreUntil = performance.now() + 150;
   freqSender.flush();
   if (currentFreqHz != null) updateFrequencyDisplay(currentFreqHz);
   scheduleFreqReconcile();
+}
+// A gesture is in progress while a drag is active (isScrubbing) or a wheel
+// gesture is still accumulating notches (wheelEndTimer pending). The reconcile
+// read-back must not run during either, or it cancels the gesture's pending
+// trailing send and snaps the display back to the pre-gesture radio value.
+function freqGestureActive() {
+  return isScrubbing || wheelEndTimer != null;
 }
 // A lockout (transmit / LAN takeover / radio stopped answering) engaged partway
 // through a drag: stop scrubbing, discard the pending trailing send, and stop
@@ -1491,7 +1507,7 @@ let freqReconcileTimer = null;
 function scheduleFreqReconcile() {
   clearTimeout(freqReconcileTimer);
   freqReconcileTimer = setTimeout(() => {
-    if (!isScrubbing) resyncFrequencyFromRadio();
+    if (!freqGestureActive()) resyncFrequencyFromRadio();
   }, 200);
 }
 freqDisplay.addEventListener('pointerdown', (event) => {
@@ -1560,6 +1576,11 @@ freqDisplay.addEventListener('click', (event) => {
 freqDisplay.addEventListener(
   'wheel',
   (event) => {
+    // Ignore horizontal-only scrolls (trackpad swipe, tilt-wheel): deltaY === 0
+    // carries no tuning intent, and treating it as a down-notch would quietly
+    // retune -- by a large step when hovering a high-value digit. Let the page
+    // handle the horizontal scroll normally (no preventDefault).
+    if (event.deltaY === 0) return;
     event.preventDefault();
     if (currentFreqHz == null || tuningBlocked(event)) return;
     const digitEl = event.target.closest ? event.target.closest('.freq-digit') : null;
@@ -1569,6 +1590,9 @@ freqDisplay.addEventListener(
     scrubVisual(next);
     freqSender.call(next);
     scrubIgnoreUntil = performance.now() + 150;
+    // A fresh notch supersedes a reconcile scheduled by the previous gesture's
+    // settle, which would otherwise fire mid-gesture and undo this notch.
+    clearTimeout(freqReconcileTimer);
     clearTimeout(wheelEndTimer);
     wheelEndTimer = setTimeout(settleScrub, 150);
   },

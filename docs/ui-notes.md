@@ -6233,3 +6233,16 @@ fallback, matching the already-network-first page navigation. On a LAN the serve
 is instant, and this keeps a new build's styles/scripts in step with the page
 instead of lagging a reload behind it; the cache remains the offline fallback.
 Service-worker cache v168.
+
+### Frequency tuning hardening (v169)
+
+Three edge cases in the interactive tuning bar: (1) a wheel gesture that resumes
+before the previous gesture's reconcile read-back fires no longer has that stale
+read-back cancel its pending send and snap the display back a notch -- the
+reconcile guard now treats an in-flight wheel gesture (pending settle timer) as
+active, not just pointer drags, and a fresh notch cancels the old reconcile;
+(2) horizontal-only wheel/trackpad scrolls (deltaY === 0) over the display are
+ignored instead of being read as a down-notch and retuning the radio; (3) the
+collapsible "RX Functions" panel is forced open whenever the viewport crosses to
+desktop width (>= 900px), not only at page load, so widening the window after a
+narrow load can no longer leave the controls hidden behind a suppressed summary.
