@@ -145,23 +145,25 @@ button {
 
 .freq__row {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
+}
+.freq__steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
 }
 
 .freq__display-wrap {
-  flex: 1 1 200px;
   min-width: 0;
 }
 
 .freq__step {
-  flex: 0 0 auto;
-  align-self: center;
   white-space: nowrap;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   line-height: 1.3;
 }
 
@@ -833,11 +835,49 @@ button {
   min-width: 0;
 }
 
-.rig-controls__right {
+/* Collapsible Functions panel: full width below band/mode, with its DSP
+   toggles in an auto-fitting grid (several across on a phone, one per row in
+   the narrow desktop column). Starts open on wide screens, collapsed on
+   phones (set in app.js) to keep the mobile layout short. */
+.functions {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.functions__summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.functions__summary::-webkit-details-marker {
+  display: none;
+}
+.functions__summary::before {
+  content: '\25B8';
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.functions[open] .functions__summary::before {
+  transform: rotate(90deg);
+}
+.functions[open] .functions__summary {
+  margin-bottom: 8px;
+}
+.rig-controls__right {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
 }
 
 .function-control__button {
@@ -2308,5 +2348,25 @@ button {
   .ft8-col-resizer:hover::after,
   .ft8-col-resizer.is-dragging::after {
     background: var(--led-green);
+  }
+}
+
+
+/* Desktop: RX functions return to the right-hand column beside band/mode as a
+   plain, always-visible vertical list (no collapsing). The collapsible header and
+   grid layout are a phone-only space-saver; app.js opens the <details> at these
+   widths so the content shows with the summary hidden. */
+@media (min-width: 900px) {
+  .functions {
+    flex: 0 0 auto;
+  }
+  .functions__summary {
+    display: none;
+  }
+  .rig-controls__right {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+    gap: 8px;
   }
 }

@@ -485,6 +485,12 @@ const freqDisplay = document.getElementById('freq-display');
 const freqInput = document.getElementById('freq-input');
 const freqDigitsEl = document.getElementById('freq-digits');
 const freqVernierStrip = document.getElementById('freq-vernier-strip');
+// Functions panel starts expanded on wide screens and collapsed on phones
+// (it is a long list of DSP toggles); the operator taps its header to toggle.
+const functionsDetails = document.getElementById('functions-details');
+if (functionsDetails && window.matchMedia('(min-width: 900px)').matches) {
+  functionsDetails.open = true;
+}
 const bandsEl = document.getElementById('bands');
 const modesEl = document.getElementById('modes');
 

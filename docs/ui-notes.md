@@ -6216,3 +6216,20 @@ New `src/client/freq-dial.js` (pure helpers: drag step velocity, px->Hz
 accumulation, per-digit place values, the vernier offset, and the send
 throttle), wired in `app.js`; markup in `index.html`, styles in `styles.css`.
 Tests in `test/freq-dial.test.mjs`. Service-worker cache v167.
+
+### Mobile layout: step row under the dial + collapsible RX functions (v168)
+
+On phones the frequency step buttons (-10/-1/+1/+10 kHz) now sit in a single
+four-across row directly beneath the tuning dial instead of flanking it, and the
+receiver function controls (preamp, NR, RNN, HamNoise, squelch, notch, filter and
+the spot toggles) are grouped under a collapsible `<details>` labelled "RX
+Functions" -- collapsed by default on phones to keep the page short, laid out in
+an auto-fitting grid when open. On the desktop (>= 900px) the functions return to
+their always-visible vertical column beside band/mode (the summary is hidden and
+app.js opens the <details> at those widths), so the desktop layout is unchanged.
+
+The service worker now fetches shell assets (CSS/JS) network-first with a cache
+fallback, matching the already-network-first page navigation. On a LAN the server
+is instant, and this keeps a new build's styles/scripts in step with the page
+instead of lagging a reload behind it; the cache remains the offline fallback.
+Service-worker cache v168.
