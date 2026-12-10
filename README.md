@@ -578,7 +578,8 @@ From the top:
   steps that digit's place, elsewhere 100 Hz a notch (1 kHz with Shift). A
   row of ticks slides under the green centre mark as it changes. The
   **−10**, **−1**, **+1** and **+10** kHz buttons step it too, and
-  **hold one down** to repeat. It is shown in groups, like 14.195.000.
+  **hold one down** to repeat — it speeds up the longer you hold. It is
+  shown in groups, like 14.195.000.
 - **Band**: 160 m to 6 m. In the digital and picture modes a band button
   goes to that mode's usual frequency on the band (see each mode below).
   **Current conditions**, beside "Band", opens the band conditions table
