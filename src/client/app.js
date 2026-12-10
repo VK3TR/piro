@@ -1391,6 +1391,7 @@ function updateFrequencyDisplay(hz) {
 }
 
 function beginFreqEdit() {
+  stopFreqRepeat(); // a stuck step-button hold must not keep counting behind the editor
   freqInput.value = currentFreqHz != null ? formatMHz(currentFreqHz) : '';
   freqDisplay.hidden = true;
   freqInput.hidden = false;
@@ -1683,6 +1684,18 @@ const FREQ_HOLD_DELAY_MS = 400;
 const FREQ_REPEAT_MS = 120;
 const FREQ_FAST_REPEAT_MS = 50;
 const FREQ_ACCEL_AFTER_MS = 1500;
+// Only one step button can be held at a time, so a single module-level stop can
+// halt whichever is repeating. Exposed (stopFreqRepeat) so anything that should
+// cancel a hold -- opening the manual-entry editor, a release/cancel anywhere,
+// the tab losing focus -- can do so no matter which element missed its own
+// release event. On touch, pointerup/pointercancel on the button itself are
+// unreliable (the browser can treat the press as a pan and swallow them), which
+// is what left +/-kHz tuning on its own; explicit pointer capture + a hard set
+// of global nets below guarantee the repeat always stops.
+let activeFreqRepeatStop = null;
+function stopFreqRepeat() {
+  if (activeFreqRepeatStop) activeFreqRepeatStop();
+}
 for (const step of FREQ_STEPS) {
   const btn = freqStepButtonEls[step.id];
   let holdTimer = null;
@@ -1693,6 +1706,7 @@ for (const step of FREQ_STEPS) {
     holdTimer = null;
     clearInterval(repeatTimer);
     repeatTimer = null;
+    if (activeFreqRepeatStop === stopRepeat) activeFreqRepeatStop = null;
   };
   const tick = () => {
     if (!btn.isConnected || !canTuneNow()) {
@@ -1708,25 +1722,36 @@ for (const step of FREQ_STEPS) {
   btn.addEventListener('pointerdown', (event) => {
     if (event.button != null && event.button !== 0) return;
     if (!canTuneNow()) return; // the click guard shows the message; just don't arm a repeat
+    stopFreqRepeat(); // never let two overlap
+    activeFreqRepeatStop = stopRepeat;
+    // Capture the pointer so this button is guaranteed the up/cancel event even
+    // if the finger drifts off it or the layout shifts under it.
+    try {
+      btn.setPointerCapture(event.pointerId);
+    } catch {
+      // capture unsupported / already gone
+    }
     holdStart = Date.now();
     holdTimer = setTimeout(() => {
       holdTimer = null;
       repeatTimer = setInterval(tick, FREQ_REPEAT_MS);
     }, FREQ_HOLD_DELAY_MS);
   });
-  // Stop the repeat on release ANYWHERE, not just on the button. On touch the
-  // button has implicit pointer capture, so a release/cancel the button misses
-  // -- a layout shift, the tab backgrounding, a lost capture -- must still halt
-  // it, or the +/-kHz keeps firing on its own. Belt and braces: also stop on
-  // lost capture, on blur, and when the tab is hidden.
+  btn.addEventListener('pointerup', stopRepeat);
+  btn.addEventListener('pointercancel', stopRepeat);
   btn.addEventListener('pointerleave', stopRepeat);
   btn.addEventListener('lostpointercapture', stopRepeat);
-  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, stopRepeat);
-  window.addEventListener('blur', stopRepeat);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopRepeat();
-  });
 }
+// Global nets: any release/cancel anywhere (pointer OR raw touch -- iOS can fire
+// touchend without a matching pointerup), the window blurring, or the tab being
+// hidden halts a repeat whose own element missed its release.
+for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) {
+  window.addEventListener(ev, stopFreqRepeat);
+}
+window.addEventListener('blur', stopFreqRepeat);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopFreqRepeat();
+});
 
 // --- Bands ---
 // The server broadcasts frequency changes to *other* clients only (the

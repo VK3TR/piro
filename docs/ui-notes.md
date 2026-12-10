@@ -6264,3 +6264,18 @@ notch still moves one step for one notch, while a burst or a fast spin is
 coalesced, so the operator can land on a specific digit. Skipped (throttled)
 events still refresh the settle/reconcile, so the readout reconciles with the
 radio once scrolling stops.
+
+### Frequency step buttons: fix stuck auto-repeat on touch (v173)
+
+On touch the press-and-hold auto-repeat on the +/-1/+/-10 kHz buttons could get
+stuck running after release -- the browser can treat the press as a pan and
+swallow the pointerup, so the button never saw its release and the frequency kept
+counting on its own. (With two clients connected, the stuck device broadcasts its
+changes, so the *other* device's readout appears to count by itself -- reloading
+the non-stuck device won't stop it; stop the one actually holding.) Fixes:
+`touch-action: none` on the step buttons so the press isn't hijacked; explicit
+pointer capture on press so the button is guaranteed its release; a single
+module-level active-repeat stop (`stopFreqRepeat`) halted by release/cancel
+anywhere (pointer *and* raw touchend/touchcancel -- iOS can fire one without the
+other), window blur, or the tab being hidden; and opening the manual-entry
+editor now cancels any active repeat so it can't keep counting behind the field.
