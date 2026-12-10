@@ -6279,3 +6279,22 @@ module-level active-repeat stop (`stopFreqRepeat`) halted by release/cancel
 anywhere (pointer *and* raw touchend/touchcancel -- iOS can fire one without the
 other), window blur, or the tab being hidden; and opening the manual-entry
 editor now cancels any active repeat so it can't keep counting behind the field.
+
+### Frequency step/hold: accumulate target, coalesce sends, keep RTTY offset off the readout (v174)
+
+Two fixes to the step buttons and the reconcile read-back:
+
+- A held auto-repeat stepped from `currentFreqHz`, which only advanced when each
+  `setFrequency` acknowledged. When a request was slower than the repeat interval
+  (120 ms, then 50 ms) successive ticks read the same stale value and re-requested
+  the *same* frequency instead of advancing, and the serial CI-V queue built a
+  backlog that kept running after release. `stepFrequency()` now advances the
+  optimistic `currentFreqHz` immediately and sends through the throttled sender
+  (one send per 60 ms at the latest target, guaranteed trailing send), so a hold
+  accumulates correctly and can't build a backlog; `settleScrub()` reconciles
+  when the presses stop. Single taps use the same path (optimistic + reconcile).
+- The reconcile read-back could apply the radio's frequency during an RTTY AFSK
+  transmit, where `tty-bridge.js` offsets the dial on purpose. It now skips while
+  `rttyAfskInFlight` -- matching the normal `frequency` handler -- so the
+  temporary offset never lands on the readout/scope; the transmit-end handler
+  restores the real frequency.

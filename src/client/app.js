@@ -1506,6 +1506,12 @@ function resyncFrequencyFromRadio() {
     .then((d) => {
       // Drop the result if a newer gesture started while the read was in flight.
       if (freqTuningGen !== gen || freqGestureActive()) return;
+      // Don't apply during an RTTY AFSK transmit: tty-bridge offsets the dial on
+      // purpose, and the normal 'frequency' handler skips updates while
+      // rttyAfskInFlight for exactly this reason. The transmit-end handler
+      // resynchronizes the restored frequency, so this read-back must not land
+      // the temporary offset on the readout/scope.
+      if (rttyAfskInFlight) return;
       if (d && typeof d.value === 'number') {
         scrubIgnoreUntil = 0; // stop suppressing so the authoritative value lands
         updateFrequencyDisplay(d.value);
@@ -1654,7 +1660,6 @@ freqInput.addEventListener('keydown', (event) => {
 // --- Frequency step buttons ---
 function stepFrequency(deltaHz) {
   if (currentFreqHz == null) return; // nothing to step from yet
-  endFreqGesture(); // a step supersedes any in-flight drag/wheel send
   // Per explicit request: stepping via the +/-1kHz or +/-10kHz buttons
   // always zeroes out anything below 1kHz resolution in the result,
   // rather than preserving whatever sub-kHz remainder currentFreqHz
@@ -1666,10 +1671,22 @@ function stepFrequency(deltaHz) {
   // as a one-press way to clean up an already-off-grid frequency.
   const newFreq = Math.floor((currentFreqHz + deltaHz) / 1000) * 1000;
   if (newFreq <= 0) return;
-  link
-    .request('setFrequency', { value: newFreq })
-    .then(() => updateFrequencyDisplay(newFreq))
-    .catch((err) => showError(err.message));
+  // Step from the optimistic currentFreqHz and advance it immediately rather
+  // than waiting for the setFrequency ack. A held auto-repeat therefore
+  // accumulates successive steps instead of re-requesting the same target when a
+  // request is slower than the repeat interval, and sends go through the
+  // throttled sender (one send per 60 ms at the latest target, with a guaranteed
+  // trailing send), so a sustained hold can't build a CI-V backlog that keeps
+  // running after release. settleScrub() reconciles the readout with the radio
+  // once the presses stop; a rejected step surfaces via the sender's catch,
+  // which shows the error and re-reads the real frequency.
+  freqTuningGen++; // supersede any in-flight drag/wheel read-back
+  scrubVisual(newFreq);
+  freqSender.call(newFreq);
+  scrubIgnoreUntil = performance.now() + 150;
+  clearTimeout(freqReconcileTimer);
+  clearTimeout(wheelEndTimer);
+  wheelEndTimer = setTimeout(settleScrub, 150);
 }
 for (const step of FREQ_STEPS) {
   freqStepButtonEls[step.id].addEventListener('click', () => stepFrequency(step.deltaHz));
