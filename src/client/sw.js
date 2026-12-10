@@ -5,7 +5,7 @@
 // can't intercept ws:// traffic anyway, and rig state should never be
 // served stale from cache.
 
-const CACHE_NAME = 'piro-shell-v171';
+const CACHE_NAME = 'piro-shell-v172';
 
 const SHELL_ASSETS = [
   '/',

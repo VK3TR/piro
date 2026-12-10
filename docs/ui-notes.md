@@ -6253,3 +6253,14 @@ Three observable fixes to the interactive tuning bar:
   (Mechanism -- a gesture-active guard, a tuning-generation counter that
   invalidates an in-flight read, and a queued-retry flag -- is documented at the
   relevant code in `app.js`.)
+
+### Frequency wheel-tuning step rate (v172)
+
+Hovering a digit and scrolling stepped once per wheel *event*, but
+high-resolution / smooth-scroll mice (and trackpads) emit a burst of events
+per physical notch, so a single notch jumped many steps and overshot the
+target digit. Wheel steps are now rate-limited to one per ~90 ms: a deliberate
+notch still moves one step for one notch, while a burst or a fast spin is
+coalesced, so the operator can land on a specific digit. Skipped (throttled)
+events still refresh the settle/reconcile, so the readout reconciles with the
+radio once scrolling stops.

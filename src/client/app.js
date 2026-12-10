@@ -1430,6 +1430,13 @@ let isScrubbing = false;
 let scrubIgnoreUntil = 0; // performance.now() before which incoming 'frequency' echoes are ignored
 let freqDrag = null; // {pointerId, startX, prevX, prevT, accumPx, moved}
 let wheelEndTimer = null;
+// Minimum gap between wheel-driven steps. High-resolution / smooth-scroll mice
+// and trackpads emit a burst of wheel events per physical notch; without this
+// one notch would step many times and overshoot. At ~90 ms a deliberate notch
+// still registers one-for-one while a burst or fast spin is coalesced, so the
+// operator can land on a specific digit.
+const WHEEL_MIN_STEP_MS = 90;
+let lastWheelStepT = 0;
 function suppressIncomingFreq() {
   return isScrubbing || performance.now() < scrubIgnoreUntil;
 }
@@ -1606,6 +1613,18 @@ freqDisplay.addEventListener(
     if (event.deltaY === 0) return;
     event.preventDefault();
     if (currentFreqHz == null || tuningBlocked(event)) return;
+    const now = performance.now();
+    // Coalesce a per-notch event burst / cap a fast spin: ignore events that
+    // arrive within WHEEL_MIN_STEP_MS of the last applied step, but keep the
+    // settle/reconcile fresh so the display still reconciles once scrolling stops.
+    if (now - lastWheelStepT < WHEEL_MIN_STEP_MS) {
+      scrubIgnoreUntil = now + 150;
+      clearTimeout(freqReconcileTimer);
+      clearTimeout(wheelEndTimer);
+      wheelEndTimer = setTimeout(settleScrub, 150);
+      return;
+    }
+    lastWheelStepT = now;
     const digitEl = event.target.closest ? event.target.closest('.freq-digit') : null;
     const step = digitEl && digitEl.dataset.stepHz ? Number(digitEl.dataset.stepHz) : event.shiftKey ? COARSE_STEP_HZ : FINE_STEP_HZ;
     const dir = event.deltaY < 0 ? 1 : -1; // wheel up = tune up
@@ -1613,7 +1632,7 @@ freqDisplay.addEventListener(
     freqTuningGen++; // new gesture: invalidate any read-back still in flight
     scrubVisual(next);
     freqSender.call(next);
-    scrubIgnoreUntil = performance.now() + 150;
+    scrubIgnoreUntil = now + 150;
     // A fresh notch supersedes a reconcile scheduled by the previous gesture's
     // settle, which would otherwise fire mid-gesture and undo this notch.
     clearTimeout(freqReconcileTimer);
