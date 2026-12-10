@@ -168,10 +168,13 @@ test("service worker: the login proxy's paths, the logged-out page and the login
   assert.deepEqual(sw.fetched, []);
 });
 
-test('service worker: app files still come from the cache first', async () => {
+test('service worker: app files go to the network first, with the cache as the offline fallback', async () => {
   const sw = loadServiceWorker();
-  assert.equal(await sw.request('/app.js', 'no-cors'), 'cached app.js');
-  assert.deepEqual(sw.fetched, []);
+  assert.equal((await sw.request('/app.js', 'no-cors')).body, 'network /app.js');
+  assert.deepEqual(sw.fetched, ['/app.js']);
+
+  const offline = loadServiceWorker({ online: false });
+  assert.equal(await offline.request('/app.js', 'no-cors'), 'cached app.js');
 });
 
 test('service worker: the new client modules are precached', () => {
