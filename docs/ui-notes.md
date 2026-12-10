@@ -6234,25 +6234,19 @@ is instant, and this keeps a new build's styles/scripts in step with the page
 instead of lagging a reload behind it; the cache remains the offline fallback.
 Service-worker cache v168.
 
-### Frequency tuning hardening (v169)
+### Frequency tuning robustness (v169--v170)
 
-Three edge cases in the interactive tuning bar: (1) a wheel gesture that resumes
-before the previous gesture's reconcile read-back fires no longer has that stale
-read-back cancel its pending send and snap the display back a notch -- the
-reconcile guard now treats an in-flight wheel gesture (pending settle timer) as
-active, not just pointer drags, and a fresh notch cancels the old reconcile;
-(2) horizontal-only wheel/trackpad scrolls (deltaY === 0) over the display are
-ignored instead of being read as a down-notch and retuning the radio; (3) the
-collapsible "RX Functions" panel is forced open whenever the viewport crosses to
-desktop width (>= 900px), not only at page load, so widening the window after a
-narrow load can no longer leave the controls hidden behind a suppressed summary.
+Three observable fixes to the interactive tuning bar:
 
-### Frequency tuning: discard stale read-backs (v170)
-
-The reconcile guard (v169) stops a read-back from *starting* during a gesture,
-but a getFrequency request already in flight when a new drag or wheel gesture
-begins could still land and overwrite the gesture's newer optimistic frequency,
-so the next movement stepped from a stale value. Read-backs now capture a tuning
-generation counter (bumped when a drag starts scrubbing or a wheel notch fires)
-and discard their result if newer tuning has begun by the time the response
-arrives. Service-worker cache v170.
+- A horizontal-only wheel/trackpad scroll (`deltaY === 0`) over the display no
+  longer retunes the radio -- it scrolls the page as normal.
+- The collapsible "RX Functions" panel stays reachable across the 900px
+  breakpoint: it is re-opened whenever the viewport crosses to desktop width,
+  not just at page load, so widening a narrow window can't leave the controls
+  hidden behind the (desktop-suppressed) summary.
+- A fresh tuning gesture can no longer be clobbered by the frequency read-back
+  that reconciles the display with the radio after a gesture settles. A stray
+  read used to snap the display back a notch or strand the next movement on a
+  stale value; it now defers to any gesture in progress. (Mechanism -- a
+  gesture-active guard plus a tuning-generation counter that invalidates an
+  in-flight read -- is documented at the relevant code in `app.js`.)
