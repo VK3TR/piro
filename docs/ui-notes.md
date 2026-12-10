@@ -6246,3 +6246,13 @@ ignored instead of being read as a down-notch and retuning the radio; (3) the
 collapsible "RX Functions" panel is forced open whenever the viewport crosses to
 desktop width (>= 900px), not only at page load, so widening the window after a
 narrow load can no longer leave the controls hidden behind a suppressed summary.
+
+### Frequency tuning: discard stale read-backs (v170)
+
+The reconcile guard (v169) stops a read-back from *starting* during a gesture,
+but a getFrequency request already in flight when a new drag or wheel gesture
+begins could still land and overwrite the gesture's newer optimistic frequency,
+so the next movement stepped from a stale value. Read-backs now capture a tuning
+generation counter (bumped when a drag starts scrubbing or a wheel notch fires)
+and discard their result if newer tuning has begun by the time the response
+arrives. Service-worker cache v170.

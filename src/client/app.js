@@ -1473,13 +1473,22 @@ function abortScrub(event) {
 // the actual frequency back so the readout, scope and band state reconcile with
 // the radio. Deduped so a burst of rejected sends triggers a single read-back.
 let freqResyncPending = false;
+// Bumped whenever a new tuning gesture begins (a drag starts scrubbing, or a
+// wheel notch fires). A read-back captures the generation in flight; if newer
+// tuning has begun by the time its response lands, the response is stale and
+// discarded, so it can't overwrite the gesture's newer optimistic value and
+// leave the next movement stepping from an old frequency.
+let freqTuningGen = 0;
 function resyncFrequencyFromRadio() {
   if (freqResyncPending) return;
   freqResyncPending = true;
   freqSender.cancel();
+  const gen = freqTuningGen;
   link
     .request('getFrequency')
     .then((d) => {
+      // Drop the result if a newer gesture started while the read was in flight.
+      if (freqTuningGen !== gen || freqGestureActive()) return;
       if (d && typeof d.value === 'number') {
         scrubIgnoreUntil = 0; // stop suppressing so the authoritative value lands
         updateFrequencyDisplay(d.value);
@@ -1529,6 +1538,7 @@ freqDisplay.addEventListener('pointermove', (event) => {
     if (freqDrag.moved <= DRAG_THRESHOLD_PX) return; // still a tap, not a scrub
     if (tuningBlocked()) { freqDrag = null; return; } // can't tune now -> abandon
     isScrubbing = true;
+    freqTuningGen++; // new gesture: invalidate any read-back still in flight
   } else if (!canTuneNow()) {
     abortScrub(event); // lockout engaged mid-drag: stop sending and re-sync
     return;
@@ -1587,6 +1597,7 @@ freqDisplay.addEventListener(
     const step = digitEl && digitEl.dataset.stepHz ? Number(digitEl.dataset.stepHz) : event.shiftKey ? COARSE_STEP_HZ : FINE_STEP_HZ;
     const dir = event.deltaY < 0 ? 1 : -1; // wheel up = tune up
     const next = clampHz(currentFreqHz + dir * step);
+    freqTuningGen++; // new gesture: invalidate any read-back still in flight
     scrubVisual(next);
     freqSender.call(next);
     scrubIgnoreUntil = performance.now() + 150;
