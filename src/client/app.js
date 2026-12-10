@@ -1473,6 +1473,7 @@ function abortScrub(event) {
 // the actual frequency back so the readout, scope and band state reconcile with
 // the radio. Deduped so a burst of rejected sends triggers a single read-back.
 let freqResyncPending = false;
+let freqResyncQueued = false; // a read was requested while one was already in flight
 // Bumped whenever a new tuning gesture begins (a drag starts scrubbing, or a
 // wheel notch fires). A read-back captures the generation in flight; if newer
 // tuning has begun by the time its response lands, the response is stale and
@@ -1480,7 +1481,15 @@ let freqResyncPending = false;
 // leave the next movement stepping from an old frequency.
 let freqTuningGen = 0;
 function resyncFrequencyFromRadio() {
-  if (freqResyncPending) return;
+  // A read is already in flight: don't start a second, but remember that a
+  // reconcile is still wanted. The in-flight read may be discarded as stale (a
+  // newer gesture bumped the generation), so without this a genuine external
+  // frequency change could be left off the readout with nothing scheduled to
+  // pick it up. Honoured once the pending read settles (below).
+  if (freqResyncPending) {
+    freqResyncQueued = true;
+    return;
+  }
   freqResyncPending = true;
   freqSender.cancel();
   const gen = freqTuningGen;
@@ -1497,6 +1506,10 @@ function resyncFrequencyFromRadio() {
     .catch(() => {})
     .then(() => {
       freqResyncPending = false;
+      if (freqResyncQueued) {
+        freqResyncQueued = false;
+        scheduleFreqReconcile(); // retry the reconcile that was skipped mid-flight
+      }
     });
 }
 // Any explicit tuning action (the editor, the step buttons, a band button)

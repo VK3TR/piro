@@ -6234,7 +6234,7 @@ is instant, and this keeps a new build's styles/scripts in step with the page
 instead of lagging a reload behind it; the cache remains the offline fallback.
 Service-worker cache v168.
 
-### Frequency tuning robustness (v169--v170)
+### Frequency tuning robustness (v169--v171)
 
 Three observable fixes to the interactive tuning bar:
 
@@ -6247,6 +6247,9 @@ Three observable fixes to the interactive tuning bar:
 - A fresh tuning gesture can no longer be clobbered by the frequency read-back
   that reconciles the display with the radio after a gesture settles. A stray
   read used to snap the display back a notch or strand the next movement on a
-  stale value; it now defers to any gesture in progress. (Mechanism -- a
-  gesture-active guard plus a tuning-generation counter that invalidates an
-  in-flight read -- is documented at the relevant code in `app.js`.)
+  stale value; it now defers to any gesture in progress, and a reconcile that
+  has to be skipped because a read is still in flight is retried once that read
+  settles, so a genuine external frequency change is never left off the readout.
+  (Mechanism -- a gesture-active guard, a tuning-generation counter that
+  invalidates an in-flight read, and a queued-retry flag -- is documented at the
+  relevant code in `app.js`.)
