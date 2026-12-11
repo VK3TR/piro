@@ -178,6 +178,7 @@ class Civ extends EventEmitter {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`http://localhost:${port}/`);
   await page.waitForFunction(() => !document.getElementById('tty-send-btn').disabled, null, { timeout: 8000 });
+  const vis = async (sel) => page.locator(sel).isVisible();
   // At phone width the RX Functions panel (v168) starts collapsed: open it, as
   // an operator would, so the checks below can see its buttons.
   {
@@ -185,6 +186,42 @@ class Civ extends EventEmitter {
     check(fd === false, 'at phone width the RX Functions panel starts collapsed');
     await page.locator('.functions__summary').click();
     check(await page.evaluate(() => document.getElementById('functions-details').open), 'tapping "RX Functions" opens it');
+  }
+  // Band and Mode fold the same way (v177). Their headers show the lit chip.
+  {
+    const st = await page.evaluate(() => ({
+      band: document.getElementById('band-details').open,
+      mode: document.getElementById('mode-details').open,
+      bandHead: document.querySelector('#band-details > summary').textContent.replace(/\s+/g, ' ').trim(),
+      modeHead: document.querySelector('#mode-details > summary').textContent.replace(/\s+/g, ' ').trim(),
+      litBand: document.querySelector('#bands .chip--active')?.textContent ?? '',
+      litMode: document.querySelector('#modes .chip--active')?.textContent ?? '',
+    }));
+    check(!st.band && !st.mode, 'at phone width the Band and Mode panels start collapsed');
+    check(!(await vis('#bands')) && !(await vis('#modes')) && !(await vis('#conditions-btn')), 'their chips and "Current conditions" are hidden until opened');
+    check(st.bandHead === `Band ${st.litBand}`.trim() && st.litBand !== '', `the Band header shows the current band ("${st.bandHead}")`);
+    check(st.modeHead === `Mode ${st.litMode}`.trim() && st.litMode !== '', `the Mode header shows the current mode ("${st.modeHead}")`);
+    await page.locator('#band-details > summary').click();
+    await page.locator('#mode-details > summary').click();
+    check(await page.evaluate(() => document.getElementById('band-details').open && document.getElementById('mode-details').open), 'tapping the headers opens them');
+    check((await vis('#bands')) && (await vis('#modes')) && (await vis('#conditions-btn')), 'and shows the band chips, "Current conditions" and the mode chips');
+  }
+  // On a wide screen the three panels are always open, with no headers.
+  {
+    const pageW = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+    pageW.on('pageerror', (e) => errors.push('W: ' + e.message));
+    await pageW.goto(`http://localhost:${port}/`);
+    await pageW.waitForFunction(() => !document.getElementById('tty-send-btn').disabled, null, { timeout: 8000 });
+    const w = await pageW.evaluate(() => ({
+      open: ['band-details', 'mode-details', 'functions-details'].every((id) => document.getElementById(id).open),
+      heads: [...document.querySelectorAll('.fold__summary')].filter((e) => e.offsetParent !== null).length,
+      labels: [...document.querySelectorAll('.fold__wide-label')].map((e) => (e.offsetParent !== null ? e.textContent : '')).join(','),
+    }));
+    check(w.open && w.heads === 0, 'on a wide screen Band, Mode and RX Functions are open, with no fold headers');
+    check(w.labels === 'Band,Mode', `and the plain Band and Mode labels show (${w.labels})`);
+    check(await pageW.locator('#conditions-btn').isVisible(), 'and "Current conditions" shows');
+    await pageW.close();
+    await sleep(200);
   }
 
   // The title is "PiRO" and links to the source (AGPL); the old "Source" link is gone
@@ -210,6 +247,7 @@ class Civ extends EventEmitter {
     const known = new Set(server.clients);
     await pageB.goto(`http://localhost:${port}/`);
     await pageB.waitForFunction(() => !document.getElementById('tty-send-btn').disabled, null, { timeout: 8000 });
+    for (const id of ['band-details', 'mode-details', 'functions-details']) await pageB.locator(`#${id} > summary`).click();
     const wsB = [...server.clients].find((w) => !known.has(w));
     const orig = server._handleMessage.bind(server);
     server._handleMessage = (ws, raw) => {
@@ -236,7 +274,6 @@ class Civ extends EventEmitter {
 
   const chip = (label) => page.locator('#modes .chip', { hasText: new RegExp(`^${label}$`) });
   const ttyLabel = async () => (await page.locator('#modes .chip').allTextContents());
-  const vis = async (sel) => page.locator(sel).isVisible();
 
   // Mode rows: SSB AM FM CW on top, TTY DIGI FreeDV Image below
   {
@@ -251,8 +288,8 @@ class Civ extends EventEmitter {
     const label = await page.locator('.row-group[aria-label="Band"] .row-group__label').boundingBox();
     const link = await page.locator('#conditions-btn').boundingBox();
     const bands = await page.locator('#bands').boundingBox();
-    const word = await page.locator('.row-group[aria-label="Band"] .row-group__label').evaluate((e) => e.firstChild.textContent.trim());
-    check(word === 'Band' && link && link.x > label.x + 20 && Math.abs(link.y - label.y) < 6 && link.y + link.height <= bands.y + 1, '"Current conditions" sits to the right of "Band", above the band buttons');
+    const head = await page.locator('#band-details > summary').boundingBox();
+    check(link && head && link.y > head.y + head.height - 1 && Math.abs(link.y - label.y) < 6 && link.y + link.height <= bands.y + 1, '"Current conditions" sits inside the Band panel, below its header, above the band buttons');
     await page.locator('#conditions-btn').click();
     await page.waitForFunction(() => document.querySelectorAll('#conditions-body tr').length === 10, null, { timeout: 5000 });
     const table = await page.evaluate(() => ({
@@ -342,6 +379,7 @@ class Civ extends EventEmitter {
   check(await vis('#rtty-ticker-section'), 'RTTY decode ticker visible');
   check((await page.locator('#tty-input').inputValue()) === 'CQ CQ DE VK2IO VK2IO K', 'composer pre-filled with an RTTY CQ');
   check(await page.locator('#modes .chip', { hasText: /^RTTY$/ }).evaluate((e) => e.classList.contains('chip--active')), 'TTY chip highlighted');
+  check((await page.locator('#mode-current').textContent()) === 'RTTY', `the Mode header follows: ${await page.locator('#mode-current').textContent()}`);
 
   // click 2 -> JTTY
   await page.locator('#modes .chip', { hasText: /^RTTY$/ }).click();
@@ -1501,6 +1539,7 @@ class Civ extends EventEmitter {
     check(await bFollows(() => document.getElementById('meter-mode').textContent === 'S-meter'), 'the other browser keeps its own choice (S-meter)');
     await page.reload();
     await page.waitForFunction(() => !document.getElementById('tty-send-btn').disabled, null, { timeout: 8000 });
+    for (const id of ['band-details', 'mode-details', 'functions-details']) await page.locator(`#${id} > summary`).click(); // collapsed again after a reload
     check((await title()) === 'ALC', 'the choice is remembered after a reload');
     await page.locator('#meter-mode').click();
     await sleep(100);

@@ -485,22 +485,46 @@ const freqDisplay = document.getElementById('freq-display');
 const freqInput = document.getElementById('freq-input');
 const freqDigitsEl = document.getElementById('freq-digits');
 const freqVernierStrip = document.getElementById('freq-vernier-strip');
-// Functions panel starts expanded on wide screens and collapsed on phones
-// (it is a long list of DSP toggles); the operator taps its header to toggle.
-// On desktop the summary is hidden by CSS, so the panel MUST be open there or
-// the controls are unreachable -- force it open whenever we cross to >= 900px
-// (at startup and on later resizes), not just once at load.
-const functionsDetails = document.getElementById('functions-details');
-if (functionsDetails) {
-  const desktopFunctions = window.matchMedia('(min-width: 900px)');
-  const openFunctionsOnDesktop = () => {
-    if (desktopFunctions.matches) functionsDetails.open = true;
+// --- Fold panels ---
+// Band, Mode and RX Functions start open on wide screens and collapsed on
+// phones; the operator taps a header to toggle it. On desktop the headers are
+// hidden by CSS, so the panels MUST be open there or the controls are
+// unreachable -- force them open whenever we cross to >= 900px (at startup
+// and on later resizes), not just once at load.
+const foldPanels = [...document.querySelectorAll('details.fold')];
+{
+  const desktopFolds = window.matchMedia('(min-width: 900px)');
+  const openFoldsOnDesktop = () => {
+    if (desktopFolds.matches) for (const d of foldPanels) d.open = true;
   };
-  openFunctionsOnDesktop();
-  desktopFunctions.addEventListener('change', openFunctionsOnDesktop);
+  openFoldsOnDesktop();
+  desktopFolds.addEventListener('change', openFoldsOnDesktop);
 }
+
+// The Band and Mode headers show the lit chip (the band and mode the radio
+// or the server reports), so a collapsed panel still says what is selected.
+// Every chip update goes through its class, so watch that.
+function showFoldCurrent(chipsEl, currentEl) {
+  if (!chipsEl || !currentEl) return;
+  const update = () => {
+    currentEl.textContent = [...chipsEl.querySelectorAll('.chip--active')]
+      .map((c) => c.textContent.trim())
+      .join(' ');
+  };
+  update();
+  new MutationObserver(update).observe(chipsEl, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['class'],
+  });
+}
+
 const bandsEl = document.getElementById('bands');
 const modesEl = document.getElementById('modes');
+showFoldCurrent(bandsEl, document.getElementById('band-current'));
+showFoldCurrent(modesEl, document.getElementById('mode-current'));
 
 const meterValue = document.getElementById('meter-value');
 const meterBarEl = document.getElementById('meter-bar');

@@ -79,20 +79,29 @@
       </section>
 
       <section class="rig-controls" aria-label="Band, mode, and function controls">
+        <!-- Band, Mode and RX Functions fold away on phones (tap the header);
+             on wide screens they are always open and the headers are hidden.
+             A header shows the current band or mode (app.js "Fold panels"). -->
         <div class="rig-controls__left">
-          <div class="row-group" aria-label="Band">
-            <span class="row-group__label row-group__label--with-link">Band <button class="conditions-link" id="conditions-btn" type="button" aria-haspopup="dialog">Current conditions</button></span>
-            <div class="chips chips--grid-5" id="bands"></div>
-          </div>
+          <details class="fold" id="band-details">
+            <summary class="fold__summary">Band <span class="fold__current" id="band-current"></span></summary>
+            <div class="row-group" aria-label="Band">
+              <span class="row-group__label row-group__label--with-link"><span class="fold__wide-label">Band</span> <button class="conditions-link" id="conditions-btn" type="button" aria-haspopup="dialog">Current conditions</button></span>
+              <div class="chips chips--grid-5" id="bands"></div>
+            </div>
+          </details>
 
-          <div class="row-group" aria-label="Mode">
-            <span class="row-group__label">Mode</span>
-            <div class="chips chips--grid-4" id="modes"></div>
-          </div>
+          <details class="fold" id="mode-details">
+            <summary class="fold__summary">Mode <span class="fold__current" id="mode-current"></span></summary>
+            <div class="row-group" aria-label="Mode">
+              <span class="row-group__label fold__wide-label">Mode</span>
+              <div class="chips chips--grid-4" id="modes"></div>
+            </div>
+          </details>
         </div>
 
-        <details class="functions" id="functions-details">
-          <summary class="functions__summary">RX Functions</summary>
+        <details class="fold functions" id="functions-details">
+          <summary class="fold__summary functions__summary">RX Functions</summary>
           <div class="rig-controls__right" id="function-controls"></div>
         </details>
       </section>

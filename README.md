@@ -14,7 +14,7 @@ Hamlib, no separate audio server and no extra apps.
 Written by VK3TR. Licensed AGPL-3.0-only (see
 [Licence](#licence)).
 
-**Current build: v176.** This is the version the app shows next to its title.
+**Current build: v177.** This is the version the app shows next to its title.
 It is the `CACHE_NAME` number in `src/client/sw.js`, which goes up with every
 change to the web app.
 
@@ -584,6 +584,10 @@ From the top:
   goes to that mode's usual frequency on the band (see each mode below).
   **Current conditions**, beside "Band", opens the band conditions table
   (see [Current conditions](#current-conditions)).
+- **Band, Mode and RX Functions on a phone.** Each is a panel that starts
+  closed. Tap its header to open or close it. The Band and Mode headers
+  show the current band and mode, so you can see them with the panel
+  closed. On a wide screen (900 px or more) the panels are always open.
 - **Mode**: two rows of four.
   - **SSB**, **AM**, **FM** and **CW** are the radio's own modes. SSB picks
     the usual sideband (LSB below 10 MHz, USB above). Press it again to
@@ -1718,7 +1722,8 @@ and puts the frequency, mode and DATA mode back.
 
 #### Current conditions
 
-The **Current conditions** link to the right of "Band" opens a window with
+The **Current conditions** link to the right of "Band" (inside the Band
+panel on a phone) opens a window with
 a table: **Band**, **My QTH** and **Local area**, one row per WSPR band
 (160 m to 6 m). Each cell is tagged by range, how far the stations heard
 were: the farthest spot of each station, and of those the 80th percentile,

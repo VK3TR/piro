@@ -897,15 +897,18 @@ button {
   min-width: 0;
 }
 
-/* Collapsible Functions panel: full width below band/mode, with its DSP
-   toggles in an auto-fitting grid (several across on a phone, one per row in
-   the narrow desktop column). Starts open on wide screens, collapsed on
-   phones (set in app.js) to keep the mobile layout short. */
-.functions {
-  flex: 1 1 100%;
+/* Fold panels (Band, Mode, RX Functions): on a phone each is a <details>
+   that starts collapsed; tap its header to open it. The Band and Mode
+   headers show the current band or mode. RX Functions is full width below
+   band/mode, with its toggles in an auto-fitting grid. On wide screens all
+   three are always open with the headers hidden (app.js opens them). */
+.fold {
   min-width: 0;
 }
-.functions__summary {
+.functions {
+  flex: 1 1 100%;
+}
+.fold__summary {
   cursor: pointer;
   list-style: none;
   padding: 10px 12px;
@@ -923,19 +926,31 @@ button {
   user-select: none;
   -webkit-user-select: none;
 }
-.functions__summary::-webkit-details-marker {
+.fold__summary::-webkit-details-marker {
   display: none;
 }
-.functions__summary::before {
+.fold__summary::before {
   content: '\25B8';
   display: inline-block;
   transition: transform 0.15s ease;
 }
-.functions[open] .functions__summary::before {
+.fold[open] > .fold__summary::before {
   transform: rotate(90deg);
 }
-.functions[open] .functions__summary {
+.fold[open] > .fold__summary {
   margin-bottom: 8px;
+}
+/* The current band or mode, at the right of the header. */
+.fold__current {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: normal;
+}
+/* The header already names the panel on a phone. */
+.fold__wide-label {
+  display: none;
 }
 .rig-controls__right {
   display: grid;
@@ -2459,16 +2474,20 @@ button {
 }
 
 
-/* Desktop: RX functions return to the right-hand column beside band/mode as a
-   plain, always-visible vertical list (no collapsing). The collapsible header and
-   grid layout are a phone-only space-saver; app.js opens the <details> at these
-   widths so the content shows with the summary hidden. */
+/* Desktop: Band, Mode and RX Functions are always open, with their fold
+   headers hidden and the plain Band and Mode labels back. RX functions return
+   to the right-hand column beside band/mode as a vertical list. The fold
+   headers and grid layout are a phone-only space-saver; app.js opens the
+   <details> at these widths so the content shows with the summary hidden. */
 @media (min-width: 900px) {
   .functions {
     flex: 0 0 auto;
   }
-  .functions__summary {
+  .fold__summary {
     display: none;
+  }
+  .fold__wide-label {
+    display: inline;
   }
   .rig-controls__right {
     display: flex;
