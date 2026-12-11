@@ -6353,3 +6353,27 @@ Two fixes to the step buttons and the reconcile read-back:
   (3). npm test and manual-tty-ui.js (402 checks, including the one-line
   control rows at 430, 390 and 360 px) pass.
 - Service-worker cache v176.
+
+### Band and Mode panels (v177)
+- **New (requested).** Band and Mode are now panels like RX Functions. On a
+  phone (narrower than 900 px) each starts closed. Tap its header to open
+  or close it. On a wide screen all three are always open, with the
+  headers hidden and the plain Band and Mode labels shown, as before.
+- The Band and Mode headers show the lit chip at the right, for example
+  "BAND 20m" and "MODE LSB". They watch the chips' classes, so they follow
+  the radio, the server and other browsers, like the chips do.
+- "Current conditions" is inside the Band panel, beside the Band label on
+  a wide screen and above the band chips on a phone. It is not in the
+  header, because a tap there would also open or close the panel.
+- How: the three `<details>` share the `fold` classes (`.fold`,
+  `.fold__summary`, `.fold__current`, `.fold__wide-label`), which replace
+  the RX Functions-only rules. app.js opens every `details.fold` at 900 px
+  and wider.
+- Tests: manual-tty-ui.js checks that at 430 px Band and Mode start closed
+  with their chips hidden, that the headers show the current band and mode,
+  that tapping opens them, and that the Mode header follows a mode change.
+  A 1200 px browser checks that all three are open with no headers and
+  that the Band and Mode labels show. The test opens the panels before it
+  taps chips, in the second browser and after a reload. npm test and
+  manual-tty-ui.js (412 checks) pass.
+- Service-worker cache v177.
