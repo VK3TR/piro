@@ -1122,6 +1122,7 @@ link.addEventListener('connected', (event) => {
   setLanControl(data.lanControl);
   setRadioAnswering(data.radioAnswering);
   idleLogout.configure(data.idleLogout);
+  scopeDisplay.setLevels(data.scopeLevels);
   if (data.screenTitle) {
     document.title = data.screenTitle;
     if (appTitleLinkEl) appTitleLinkEl.textContent = data.screenTitle;

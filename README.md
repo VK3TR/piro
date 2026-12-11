@@ -14,7 +14,7 @@ Hamlib, no separate audio server and no extra apps.
 Written by VK3TR. Licensed AGPL-3.0-only (see
 [Licence](#licence)).
 
-**Current build: v177.** This is the version the app shows next to its title.
+**Current build: v178.** This is the version the app shows next to its title.
 It is the `CACHE_NAME` number in `src/client/sw.js`, which goes up with every
 change to the web app.
 
@@ -643,6 +643,8 @@ From the top:
   RTTY. The **RX Gain** slider (0 to 255) is on the right. In the digital
   and picture modes the scope shows the 0 to 3 kHz audio from the radio
   instead, like WSJT-X's waterfall.
+  The waterfall's colours run up to S9, then turn white at S9+60 (see
+  [Waterfall colours](#waterfall-colours)).
 - **PUSH TO TALK**: hold the button, or hold the Space bar. The microphone
   needs HTTPS (see [Installing PiRO](#installing-piro)). In CW and in the
   text modes the PTT button is replaced (see below).
@@ -2074,6 +2076,8 @@ All settings are environment variables. For the systemd service they go in
 | `CIV_RADIO_MODEL` | none | Radio model, such as `IC-7300`. Picks the CI-V address. |
 | `CIV_BAUD_RATE` | `19200` | Must equal the radio's "CI-V USB Baud Rate" menu setting. |
 | `CIV_SCOPE_ENABLED` | off | `true` turns on the spectrum scope and waterfall. |
+| `SCOPE_S9_LEVEL` | `100` | The raw scope value (1 to 255) of an S9 signal. The waterfall's rainbow colours end here. See [Waterfall colours](#waterfall-colours). |
+| `SCOPE_TOP_LEVEL` | `160` | The raw scope value of an S9+60 dB signal, where the waterfall turns white. Must be above `SCOPE_S9_LEVEL`. |
 | `CIV_MAXIMIZE_USB_LEVELS` | on | At start-up, sets the radio's USB audio levels to maximum. `0` or `false` leaves them alone. |
 | `WS_PORT` | `8080` | Port for the web app and its WebSocket. |
 | `LOGIN_PROXY` | off | `on` makes a login mandatory, through a login proxy on this Pi such as oauth2-proxy: PiRO listens on 127.0.0.1 only and refuses any request without a signed-in user. See [Access from the internet with a login](#access-from-the-internet-with-a-login). Off: no login. |
@@ -2597,8 +2601,6 @@ third_party/  notes, licences and test harnesses for the ported code;
 
 #### Scope
 
-The waterfall uses Google's "Turbo" colour map (see `docs/ui-notes.md`).
-
 **The scope stays centered on the current frequency, with 50kHz division
 markers below it and a "Scope Span" slider (2.5/5/10/25/50/100/250/500
 kHz, default 100kHz) to control the width to each side of center** (a
@@ -2714,6 +2716,32 @@ elements) resets the timer — only a truly continuous, unbroken
 transmission accumulates toward the limit. See `docs/civ-notes.md` for
 the full design and the one known gap (not persisted across a server
 restart) that's accepted rather than solved.
+
+#### Waterfall colours
+
+The RF waterfall uses Google's "Turbo" colour map from the noise up to
+S9: dark blue, cyan, green, yellow, orange, dark red. Above S9 it goes
+bright red, orange and yellow, and turns white at S9+60 dB. So anything
+at S9 or more stands out, and the strongest signals are the brightest.
+The FT8 and digital-mode audio waterfall still uses Turbo over its whole
+range.
+
+The radio's scope sends a raw number for each point, not an S-meter
+reading. So PiRO needs to know which number is S9 (`SCOPE_S9_LEVEL`,
+default 100) and which is S9+60 (`SCOPE_TOP_LEVEL`, default 160). The
+defaults assume the IC-7300 sends 0 to 160 at about 1 dB a step. They
+have not been checked against a real signal. To set them for your radio:
+
+1. Tune a steady signal that the radio's S-meter shows as S9.
+2. Run `node test/manual-scope-test.js /dev/ttyUSB0` (stop PiRO first). It
+   prints the lowest and highest value of each scope line. The highest is
+   that signal: use it for `SCOPE_S9_LEVEL`.
+3. For the top, either read a much stronger signal the same way, or use
+   the highest value the scope ever sends.
+
+The scope's REF level, the preamp and the attenuator all move the scope
+values. Take the readings with the settings you normally use.
+
 
 #### CW decoders
 
@@ -2931,6 +2959,9 @@ The `connected` snapshot's `idleLogout` (`{minutes, url}`, from
 `IDLE_LOGOUT_MINUTES` and `IDLE_LOGOUT_URL`; `minutes` 0 is off) tells the
 browser to close its connection and go to `url` after that long with no
 input.
+Its `scopeLevels` (`{s9, top}`, from `SCOPE_S9_LEVEL` and
+`SCOPE_TOP_LEVEL`) are the raw scope values at S9 and S9+60 dB, for the
+waterfall colours.
 With `LOGIN_PROXY` on, every HTTP request and the WebSocket need a
 signed-in user from the login proxy (`X-Forwarded-User` or
 `X-Forwarded-Email`) and must come from this Pi; the WebSocket is only
@@ -3272,11 +3303,13 @@ The test files:
   readme-version.test.js  checks the README's "Current build" number matches
                            CACHE_NAME in src/client/sw.js
   scope-display.test.mjs  unit tests for the client's waterfall color
-                           mapping, tuning marker, click-to-tune math
+                           mapping (Turbo to S9, then to white at S9+60), tuning marker, click-to-tune math
                            (including the nearest-kHz snapping applied to
                            both the click and its hover-tooltip preview),
                            and 50kHz division ticks — genuinely executes
                            src/client/scope.js in Node (see docs/ui-notes.md)
+  scope-levels.test.js    SCOPE_S9_LEVEL and SCOPE_TOP_LEVEL: defaults,
+                           bad values, and scopeLevels in the snapshot
   smeter.test.mjs         unit tests for the S-meter bucket logic —
                            genuinely executes src/client/smeter.js in Node
   vswr.test.mjs           unit tests for the VSWR raw-value conversion

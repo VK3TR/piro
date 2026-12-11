@@ -26,6 +26,8 @@ const tmpPath = path.join(os.tmpdir(), `scope-display-test-${process.pid}.mjs`);
 fs.copyFileSync(sourcePath, tmpPath);
 
 let amplitudeToColor;
+let DEFAULT_SCOPE_LEVELS;
+let validScopeLevels;
 let tuningMarkerX;
 let frequencyAtFraction;
 let scopeDivisions;
@@ -35,7 +37,7 @@ let RTTY_SHIFT_HZ;
 let hellColumnPixels;
 let hellColumnWidth;
 try {
-  ({ amplitudeToColor, tuningMarkerX, frequencyAtFraction, scopeDivisions, snapToNearestKHz, snapTo50Hz, RTTY_SHIFT_HZ, hellColumnPixels, hellColumnWidth } =
+  ({ amplitudeToColor, DEFAULT_SCOPE_LEVELS, validScopeLevels, tuningMarkerX, frequencyAtFraction, scopeDivisions, snapToNearestKHz, snapTo50Hz, RTTY_SHIFT_HZ, hellColumnPixels, hellColumnWidth } =
     await import(`file://${tmpPath}`));
 } finally {
   fs.rmSync(tmpPath, { force: true });
@@ -112,6 +114,49 @@ test('color channels always stay within 0-255', () => {
     for (const c of [r, g, b]) {
       assert.ok(c >= 0 && c <= 255, `channel out of range at amplitude ${v}: ${c}`);
     }
+  }
+});
+
+// --- RF waterfall levels (v178): Turbo up to S9, then a hot tail to white at S9+60.
+// The tests above call amplitudeToColor() with no levels: that is the audio
+// waterfall's plain Turbo over 0-255, which is unchanged.
+test('with levels: 0 to S9 spans the whole Turbo ramp', () => {
+  const L = { s9: 100, top: 160 };
+  assert.deepStrictEqual(amplitudeToColor(0, L), amplitudeToColor(0), 'bottom: Turbo\'s dark end');
+  assert.deepStrictEqual(amplitudeToColor(100, L), amplitudeToColor(255), 'S9: Turbo\'s top (dark red)');
+  assert.deepStrictEqual(amplitudeToColor(50, L), amplitudeToColor(127.5), 'half way to S9: Turbo\'s middle');
+});
+
+test('with levels: above S9 the colour goes red, orange, yellow, then white at S9+60', () => {
+  const L = { s9: 100, top: 160 };
+  assert.deepStrictEqual(amplitudeToColor(120, L), [255, 40, 20], 'S9+20: bright red');
+  assert.deepStrictEqual(amplitudeToColor(140, L), [255, 210, 60], 'S9+40: yellow-orange');
+  assert.deepStrictEqual(amplitudeToColor(160, L), [255, 255, 255], 'S9+60: white');
+  assert.deepStrictEqual(amplitudeToColor(255, L), [255, 255, 255], 'above S9+60 stays white');
+  assert.deepStrictEqual(amplitudeToColor(-5, L), amplitudeToColor(0, L), 'below 0 clamps to the bottom');
+});
+
+test('with levels: brightness keeps rising from S9 to S9+60 (no dip into a dull colour)', () => {
+  const L = { s9: 100, top: 160 };
+  const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  let prev = -1;
+  for (let v = 100; v <= 160; v++) {
+    const y = lum(amplitudeToColor(v, L));
+    assert.ok(y >= prev, `luminance fell at ${v}: ${y} < ${prev}`);
+    prev = y;
+  }
+});
+
+test('with levels: the S9 point moves with the levels given', () => {
+  assert.deepStrictEqual(amplitudeToColor(60, { s9: 60, top: 200 }), amplitudeToColor(255), 's9 60: raw 60 is Turbo\'s top');
+  assert.deepStrictEqual(amplitudeToColor(200, { s9: 60, top: 200 }), [255, 255, 255], 'top 200: raw 200 is white');
+});
+
+test('validScopeLevels accepts 0 < s9 < top <= 255 and rejects the rest', () => {
+  assert.deepStrictEqual(validScopeLevels({ s9: 100, top: 160 }), { s9: 100, top: 160 });
+  assert.deepStrictEqual(validScopeLevels(DEFAULT_SCOPE_LEVELS), { s9: 100, top: 160 });
+  for (const bad of [null, undefined, {}, { s9: 0, top: 160 }, { s9: 100, top: 100 }, { s9: 120, top: 100 }, { s9: 100, top: 256 }, { s9: 10.5, top: 160 }, { s9: '100', top: 'x' }]) {
+    assert.strictEqual(validScopeLevels(bad), null, JSON.stringify(bad));
   }
 });
 

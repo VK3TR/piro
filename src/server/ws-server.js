@@ -17,6 +17,7 @@ const { REQUEST, EVENT, BINARY_TYPE, makeResult, makeError, makeEvent } = requir
 const AUTO_DISARM_GRACE_MS = 45000;
 const { createStaticHandler } = require('./static-server');
 const { checkLogin, isLoopback } = require('./login-proxy');
+const { DEFAULT_SCOPE_LEVELS } = require('./scope-levels');
 
 // Operator notes (REQUEST.POST_NOTE)
 const NOTES_KEEP = 3;
@@ -194,6 +195,7 @@ class ControlServer extends EventEmitter {
     notesIdleMs = NOTES_IDLE_MS,
     notesEmptyGraceMs = NOTES_EMPTY_GRACE_MS,
     idleLogout = { minutes: 0, url: null },
+    scopeLevels = DEFAULT_SCOPE_LEVELS,
     requireLogin = false,
   }) {
     super();
@@ -540,6 +542,9 @@ class ControlServer extends EventEmitter {
       // without a tap, click or key, the browser closes its connection and
       // goes to `url` (a login proxy's sign-out). 0: off.
       idleLogout: { minutes: idleLogout?.minutes || 0, url: idleLogout?.url || null },
+      // RF waterfall colours (SCOPE_S9_LEVEL / SCOPE_TOP_LEVEL): the raw scope
+      // sample at S9, where the Turbo colours end, and at S9+60 dB (white).
+      scopeLevels: { s9: scopeLevels.s9, top: scopeLevels.top },
       radioAnswering: true, // false while the radio isn't answering CI-V (EVENT.RADIO_ANSWERING; CivDriver 'answering')
     };
     this.cwPaddle = null; // set by CwPaddleBridge#start()
