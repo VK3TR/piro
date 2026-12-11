@@ -145,24 +145,29 @@ button {
 
 .freq__row {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
+}
+.freq__steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
 }
 
 .freq__display-wrap {
-  flex: 1 1 200px;
   min-width: 0;
 }
 
 .freq__step {
-  flex: 0 0 auto;
-  align-self: center;
   white-space: nowrap;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   line-height: 1.3;
+  /* Press-and-hold auto-repeat: stop the browser treating a press as a pan/zoom,
+     which on touch can swallow the pointerup and leave the repeat running. */
+  touch-action: none;
 }
 
 .freq__step-value {
@@ -176,16 +181,112 @@ button {
 }
 
 .freq__display {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   background: var(--panel-raised);
   border: 1px solid var(--panel-border);
   border-radius: 4px;
-  padding: 14px 16px;
+  padding: 12px 16px 18px;
   font-family: var(--font-mono);
   font-size: 1.6rem;
   letter-spacing: 0.02em;
   text-align: center;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.freq__digits {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.freq-digit {
+  pointer-events: auto;
+  border-radius: 3px;
+  transition: background-color 0.08s ease, color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.freq__sep {
+  opacity: 0.85;
+}
+
+@media (hover: hover) {
+  .freq-digit:hover {
+    background: rgba(74, 222, 128, 0.3);
+    color: var(--led-green);
+    box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.7), 0 0 8px rgba(74, 222, 128, 0.45);
+  }
+}
+
+/* Sliding vernier scale pinned to the bottom of the frequency box; the ticks
+   slide beneath the fixed centre needle as the frequency changes (freq-dial.js
+   vernierOffsetPx: 10px per 100 Hz, wrapping every 10 kHz). */
+.freq__vernier {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  height: 12px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.freq__vernier-strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 4000px;
+  margin-left: -2000px;
+  will-change: transform;
+}
+
+.freq__ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.freq__ticks--minor {
+  height: 6px;
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.22) 0, rgba(255, 255, 255, 0.22) 1px, transparent 1px, transparent 10px);
+}
+
+.freq__ticks--major {
+  height: 11px;
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.3) 0, rgba(255, 255, 255, 0.3) 1px, transparent 1px, transparent 100px);
+}
+
+.freq__needle {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 14px;
+  background: var(--led-green);
+  box-shadow: 0 0 6px var(--led-green);
+  border-radius: 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.freq__needle::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 5px solid var(--led-green);
 }
 
 .freq__display:hover {
@@ -737,11 +838,49 @@ button {
   min-width: 0;
 }
 
-.rig-controls__right {
+/* Collapsible Functions panel: full width below band/mode, with its DSP
+   toggles in an auto-fitting grid (several across on a phone, one per row in
+   the narrow desktop column). Starts open on wide screens, collapsed on
+   phones (set in app.js) to keep the mobile layout short. */
+.functions {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.functions__summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 4px;
+  background: var(--panel-raised);
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.functions__summary::-webkit-details-marker {
+  display: none;
+}
+.functions__summary::before {
+  content: '\25B8';
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+.functions[open] .functions__summary::before {
+  transform: rotate(90deg);
+}
+.functions[open] .functions__summary {
+  margin-bottom: 8px;
+}
+.rig-controls__right {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
 }
 
 .function-control__button {
@@ -2212,5 +2351,25 @@ button {
   .ft8-col-resizer:hover::after,
   .ft8-col-resizer.is-dragging::after {
     background: var(--led-green);
+  }
+}
+
+
+/* Desktop: RX functions return to the right-hand column beside band/mode as a
+   plain, always-visible vertical list (no collapsing). The collapsible header and
+   grid layout are a phone-only space-saver; app.js opens the <details> at these
+   widths so the content shows with the summary hidden. */
+@media (min-width: 900px) {
+  .functions {
+    flex: 0 0 auto;
+  }
+  .functions__summary {
+    display: none;
+  }
+  .rig-controls__right {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: none;
+    gap: 8px;
   }
 }

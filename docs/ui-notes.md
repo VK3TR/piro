@@ -6191,3 +6191,110 @@ unresponsive at startup (e.g. powered off), so the scope also comes up on its
 own once the radio responds rather than staying disabled for the session.
 Server only (`server/scope-bridge.js`, `server/index.js`), no build change, so
 it is also in v166.
+### Interactive frequency tuning bar (v167)
+
+The frequency readout is now a tuning dial, keeping the same
+`[-10] [-1] [frequency] [+1] [+10]` kHz row and its height. Drag the frequency
+box left/right to tune -- a slow drag steps 100 Hz per 10 px, a fast swipe
+(>= 150 px/s) steps 1 kHz -- and a vernier ruler (minor ticks every 100 Hz,
+major every 1 kHz) slides beneath a fixed green centre needle as it changes. On
+the desktop the mouse wheel tunes too: over a single digit it steps that digit's
+place value (each digit is its own span carrying its Hz value), elsewhere
++/-100 Hz (or +/-1 kHz with Shift). A tap (< 5 px of movement) still opens the
+type-a-frequency field. The +/-kHz buttons keep their single tap and now
+auto-repeat when held (after 400 ms, every 120 ms, accelerating to 50 ms after
+1.5 s).
+
+Frequency is computed as integer Hz; the display and ruler update optimistically
+at 60 fps, outbound setFrequency is throttled to one send per 60 ms with a
+guaranteed trailing send when the gesture ends, and incoming `frequency` echoes
+are ignored while scrubbing (and for 150 ms after) so CI-V polling can't jitter
+the readout backward mid-gesture. Every tuning path respects the existing
+transmit / LAN-control / radio-not-answering lockouts.
+
+New `src/client/freq-dial.js` (pure helpers: drag step velocity, px->Hz
+accumulation, per-digit place values, the vernier offset, and the send
+throttle), wired in `app.js`; markup in `index.html`, styles in `styles.css`.
+Tests in `test/freq-dial.test.mjs`. Service-worker cache v167.
+
+### Mobile layout: step row under the dial + collapsible RX functions (v168)
+
+On phones the frequency step buttons (-10/-1/+1/+10 kHz) now sit in a single
+four-across row directly beneath the tuning dial instead of flanking it, and the
+receiver function controls (preamp, NR, RNN, HamNoise, squelch, notch, filter and
+the spot toggles) are grouped under a collapsible `<details>` labelled "RX
+Functions" -- collapsed by default on phones to keep the page short, laid out in
+an auto-fitting grid when open. On the desktop (>= 900px) the functions return to
+their always-visible vertical column beside band/mode (the summary is hidden and
+app.js opens the <details> at those widths), so the desktop layout is unchanged.
+
+The service worker now fetches shell assets (CSS/JS) network-first with a cache
+fallback, matching the already-network-first page navigation. On a LAN the server
+is instant, and this keeps a new build's styles/scripts in step with the page
+instead of lagging a reload behind it; the cache remains the offline fallback.
+Service-worker cache v168.
+
+### Frequency tuning robustness (v169--v171)
+
+Three observable fixes to the interactive tuning bar:
+
+- A horizontal-only wheel/trackpad scroll (`deltaY === 0`) over the display no
+  longer retunes the radio -- it scrolls the page as normal.
+- The collapsible "RX Functions" panel stays reachable across the 900px
+  breakpoint: it is re-opened whenever the viewport crosses to desktop width,
+  not just at page load, so widening a narrow window can't leave the controls
+  hidden behind the (desktop-suppressed) summary.
+- A fresh tuning gesture can no longer be clobbered by the frequency read-back
+  that reconciles the display with the radio after a gesture settles. A stray
+  read used to snap the display back a notch or strand the next movement on a
+  stale value; it now defers to any gesture in progress, and a reconcile that
+  has to be skipped because a read is still in flight is retried once that read
+  settles, so a genuine external frequency change is never left off the readout.
+  (Mechanism -- a gesture-active guard, a tuning-generation counter that
+  invalidates an in-flight read, and a queued-retry flag -- is documented at the
+  relevant code in `app.js`.)
+
+### Frequency wheel-tuning step rate (v172)
+
+Hovering a digit and scrolling stepped once per wheel *event*, but
+high-resolution / smooth-scroll mice (and trackpads) emit a burst of events
+per physical notch, so a single notch jumped many steps and overshot the
+target digit. Wheel steps are now rate-limited to one per ~90 ms: a deliberate
+notch still moves one step for one notch, while a burst or a fast spin is
+coalesced, so the operator can land on a specific digit. Skipped (throttled)
+events still refresh the settle/reconcile, so the readout reconciles with the
+radio once scrolling stops.
+
+### Frequency step buttons: fix stuck auto-repeat on touch (v173)
+
+On touch the press-and-hold auto-repeat on the +/-1/+/-10 kHz buttons could get
+stuck running after release -- the browser can treat the press as a pan and
+swallow the pointerup, so the button never saw its release and the frequency kept
+counting on its own. (With two clients connected, the stuck device broadcasts its
+changes, so the *other* device's readout appears to count by itself -- reloading
+the non-stuck device won't stop it; stop the one actually holding.) Fixes:
+`touch-action: none` on the step buttons so the press isn't hijacked; explicit
+pointer capture on press so the button is guaranteed its release; a single
+module-level active-repeat stop (`stopFreqRepeat`) halted by release/cancel
+anywhere (pointer *and* raw touchend/touchcancel -- iOS can fire one without the
+other), window blur, or the tab being hidden; and opening the manual-entry
+editor now cancels any active repeat so it can't keep counting behind the field.
+
+### Frequency step/hold: accumulate target, coalesce sends, keep RTTY offset off the readout (v174)
+
+Two fixes to the step buttons and the reconcile read-back:
+
+- A held auto-repeat stepped from `currentFreqHz`, which only advanced when each
+  `setFrequency` acknowledged. When a request was slower than the repeat interval
+  (120 ms, then 50 ms) successive ticks read the same stale value and re-requested
+  the *same* frequency instead of advancing, and the serial CI-V queue built a
+  backlog that kept running after release. `stepFrequency()` now advances the
+  optimistic `currentFreqHz` immediately and sends through the throttled sender
+  (one send per 60 ms at the latest target, guaranteed trailing send), so a hold
+  accumulates correctly and can't build a backlog; `settleScrub()` reconciles
+  when the presses stop. Single taps use the same path (optimistic + reconcile).
+- The reconcile read-back could apply the radio's frequency during an RTTY AFSK
+  transmit, where `tty-bridge.js` offsets the dial on purpose. It now skips while
+  `rttyAfskInFlight` -- matching the normal `frequency` handler -- so the
+  temporary offset never lands on the readout/scope; the transmit-end handler
+  restores the real frequency.

@@ -5,7 +5,7 @@
 // can't intercept ws:// traffic anyway, and rig state should never be
 // served stale from cache.
 
-const CACHE_NAME = 'piro-shell-v166';
+const CACHE_NAME = 'piro-shell-v174';
 
 const SHELL_ASSETS = [
   '/',
@@ -75,18 +75,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Network-first for shell assets: on a LAN the Pi is always fast, so this
+  // keeps CSS/JS in step with the (also network-first) page instead of lagging a
+  // reload behind it. The cache is the offline fallback, refreshed on every
+  // successful fetch.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        // Opportunistically cache anything else same-origin we fetch
-        // (e.g. a future asset not in the precache list), best-effort.
+    fetch(event.request)
+      .then((response) => {
         if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
         return response;
-      });
-    })
+      })
+      .catch(() => caches.match(event.request))
   );
 });

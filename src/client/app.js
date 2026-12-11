@@ -6,6 +6,17 @@ import { METER_MODES, METER_TITLES, METER_SEGMENTS, nextMeterMode, shownMeter, m
 import { Ft8QsoSequencer, isRelatedToQso, defaultCqMessage, trimMessageGrid } from './ft8-qso.js';
 import { initColumnResize } from './table-resize.js';
 import { IdleLogout } from './idle-logout.js';
+import {
+  stepPer10px,
+  pxToHz,
+  freqDigits,
+  vernierOffsetPx,
+  createThrottledSender,
+  clampHz,
+  DRAG_THRESHOLD_PX,
+  FINE_STEP_HZ,
+  COARSE_STEP_HZ,
+} from './freq-dial.js';
 
 // --- Service worker: only register in a secure context (https:, or
 // http://localhost). See docs/pwa-notes.md for why plain http on a LAN
@@ -472,6 +483,22 @@ const errorLine = document.getElementById('error-line');
 
 const freqDisplay = document.getElementById('freq-display');
 const freqInput = document.getElementById('freq-input');
+const freqDigitsEl = document.getElementById('freq-digits');
+const freqVernierStrip = document.getElementById('freq-vernier-strip');
+// Functions panel starts expanded on wide screens and collapsed on phones
+// (it is a long list of DSP toggles); the operator taps its header to toggle.
+// On desktop the summary is hidden by CSS, so the panel MUST be open there or
+// the controls are unreachable -- force it open whenever we cross to >= 900px
+// (at startup and on later resizes), not just once at load.
+const functionsDetails = document.getElementById('functions-details');
+if (functionsDetails) {
+  const desktopFunctions = window.matchMedia('(min-width: 900px)');
+  const openFunctionsOnDesktop = () => {
+    if (desktopFunctions.matches) functionsDetails.open = true;
+  };
+  openFunctionsOnDesktop();
+  desktopFunctions.addEventListener('change', openFunctionsOnDesktop);
+}
 const bandsEl = document.getElementById('bands');
 const modesEl = document.getElementById('modes');
 
@@ -1240,7 +1267,7 @@ link.addEventListener('close', () => {
 // the TTY panel stays put; the real state is read back when it ends.
 let rttyAfskInFlight = false;
 link.addEventListener('frequency', (event) => {
-  if (!rttyAfskInFlight) updateFrequencyDisplay(event.detail.value);
+  if (!rttyAfskInFlight && !suppressIncomingFreq()) updateFrequencyDisplay(event.detail.value);
 });
 link.addEventListener('mode', (event) => {
   if (!rttyAfskInFlight) updateModeButtons(event.detail.value.mode);
@@ -1311,10 +1338,49 @@ function formatMHzGrouped(hz) {
   return `${whole}.${frac.slice(0, 3)}.${frac.slice(3)}`;
 }
 
+// Rebuild the per-digit spans (freq-dial.js freqDigits): each numeric digit
+// is its own .freq-digit carrying data-step-hz (its place value), the two
+// separators are non-interactive .freq__sep. tabular-nums keeps them from
+// jittering as they change.
+function renderFreqDigits(hz) {
+  const frag = document.createDocumentFragment();
+  for (const d of freqDigits(hz)) {
+    const span = document.createElement('span');
+    if (d.stepHz == null) {
+      span.className = 'freq__sep';
+      span.textContent = '.';
+    } else {
+      span.className = 'freq-digit';
+      span.dataset.stepHz = String(d.stepHz);
+      span.textContent = d.char;
+    }
+    frag.appendChild(span);
+  }
+  freqDigitsEl.replaceChildren(frag);
+}
+
+function setVernier(hz) {
+  freqVernierStrip.style.transform = `translateX(${vernierOffsetPx(hz)}px)`;
+}
+
+// Visuals only, for 60fps updates during an active scrub/scroll gesture. The
+// heavier per-mode band-change checks run once the gesture settles (see
+// updateFrequencyDisplay / endScrub), not every frame.
+function scrubVisual(hz) {
+  currentFreqHz = hz;
+  if (document.activeElement !== freqInput) {
+    renderFreqDigits(hz);
+    setVernier(hz);
+  }
+  scopeDisplay.setTunedFrequency(hz);
+  updateBandButtons(hz);
+}
+
 function updateFrequencyDisplay(hz) {
   currentFreqHz = hz;
   if (document.activeElement !== freqInput) {
-    freqDisplay.textContent = formatMHzGrouped(hz);
+    renderFreqDigits(hz);
+    setVernier(hz);
   }
   scopeDisplay.setTunedFrequency(hz);
   updateBandButtons(hz);
@@ -1325,6 +1391,7 @@ function updateFrequencyDisplay(hz) {
 }
 
 function beginFreqEdit() {
+  stopFreqRepeat(); // a stuck step-button hold must not keep counting behind the editor
   freqInput.value = currentFreqHz != null ? formatMHz(currentFreqHz) : '';
   freqDisplay.hidden = true;
   freqInput.hidden = false;
@@ -1342,13 +1409,245 @@ function commitFreqEdit() {
     return;
   }
   const hz = Math.round(mhz * 1e6);
+  endFreqGesture(); // a typed frequency supersedes any in-flight drag/wheel send
   link
     .request('setFrequency', { value: hz })
     .then(() => updateFrequencyDisplay(hz))
     .catch((err) => showError(err.message));
 }
 
-freqDisplay.addEventListener('click', beginFreqEdit);
+// --- Frequency scrubbing: drag and wheel on the display ---
+// setFrequency is throttled to one send per 60ms during a gesture, with a
+// guaranteed trailing flush so the radio settles on exactly what is shown.
+const freqSender = createThrottledSender({
+  intervalMs: 60,
+  send: (hz) =>
+    link.request('setFrequency', { value: hz }).catch((err) => {
+      showError(err.message);
+      resyncFrequencyFromRadio();
+    }),
+});
+let isScrubbing = false;
+let scrubIgnoreUntil = 0; // performance.now() before which incoming 'frequency' echoes are ignored
+let freqDrag = null; // {pointerId, startX, prevX, prevT, accumPx, moved}
+let wheelEndTimer = null;
+// Minimum gap between wheel-driven steps. High-resolution / smooth-scroll mice
+// and trackpads emit a burst of wheel events per physical notch; without this
+// one notch would step many times and overshoot. At ~90 ms a deliberate notch
+// still registers one-for-one while a burst or fast spin is coalesced, so the
+// operator can land on a specific digit.
+const WHEEL_MIN_STEP_MS = 90;
+let lastWheelStepT = 0;
+function suppressIncomingFreq() {
+  return isScrubbing || performance.now() < scrubIgnoreUntil;
+}
+// End a gesture: let CI-V echoes settle, flush the final value, and do one
+// full display update (band/mode/FT8/WSPR side-effects skipped mid-gesture).
+function settleScrub() {
+  wheelEndTimer = null; // this fires at the end of a wheel gesture; mark it done
+  scrubIgnoreUntil = performance.now() + 150;
+  freqSender.flush();
+  if (currentFreqHz != null) updateFrequencyDisplay(currentFreqHz);
+  scheduleFreqReconcile();
+}
+// A gesture is in progress while a drag is active (isScrubbing) or a wheel
+// gesture is still accumulating notches (wheelEndTimer pending). The reconcile
+// read-back must not run during either, or it cancels the gesture's pending
+// trailing send and snaps the display back to the pre-gesture radio value.
+function freqGestureActive() {
+  return isScrubbing || wheelEndTimer != null;
+}
+// A lockout (transmit / LAN takeover / radio stopped answering) engaged partway
+// through a drag: stop scrubbing, discard the pending trailing send, and stop
+// suppressing incoming echoes so the next CI-V poll re-syncs the display to the
+// frequency the radio actually accepted.
+function abortScrub(event) {
+  isScrubbing = false;
+  freqSender.cancel();
+  scrubIgnoreUntil = 0;
+  if (event) {
+    try {
+      freqDisplay.releasePointerCapture(event.pointerId);
+    } catch {
+      // capture may already be gone
+    }
+  }
+  freqDrag = null;
+  resyncFrequencyFromRadio(); // snap the display to what the radio actually has
+}
+// A tuning request the radio rejected (e.g. out of band) leaves the display
+// optimistically showing a frequency the radio never accepted, and an unchanged
+// radio emits no 'frequency' event to correct it. Drop any pending send and read
+// the actual frequency back so the readout, scope and band state reconcile with
+// the radio. Deduped so a burst of rejected sends triggers a single read-back.
+let freqResyncPending = false;
+let freqResyncQueued = false; // a read was requested while one was already in flight
+// Bumped whenever a new tuning gesture begins (a drag starts scrubbing, or a
+// wheel notch fires). A read-back captures the generation in flight; if newer
+// tuning has begun by the time its response lands, the response is stale and
+// discarded, so it can't overwrite the gesture's newer optimistic value and
+// leave the next movement stepping from an old frequency.
+let freqTuningGen = 0;
+function resyncFrequencyFromRadio() {
+  // A read is already in flight: don't start a second, but remember that a
+  // reconcile is still wanted. The in-flight read may be discarded as stale (a
+  // newer gesture bumped the generation), so without this a genuine external
+  // frequency change could be left off the readout with nothing scheduled to
+  // pick it up. Honoured once the pending read settles (below).
+  if (freqResyncPending) {
+    freqResyncQueued = true;
+    return;
+  }
+  freqResyncPending = true;
+  freqSender.cancel();
+  const gen = freqTuningGen;
+  link
+    .request('getFrequency')
+    .then((d) => {
+      // Drop the result if a newer gesture started while the read was in flight.
+      if (freqTuningGen !== gen || freqGestureActive()) return;
+      // Don't apply during an RTTY AFSK transmit: tty-bridge offsets the dial on
+      // purpose, and the normal 'frequency' handler skips updates while
+      // rttyAfskInFlight for exactly this reason. The transmit-end handler
+      // resynchronizes the restored frequency, so this read-back must not land
+      // the temporary offset on the readout/scope.
+      if (rttyAfskInFlight) return;
+      if (d && typeof d.value === 'number') {
+        scrubIgnoreUntil = 0; // stop suppressing so the authoritative value lands
+        updateFrequencyDisplay(d.value);
+      }
+    })
+    .catch(() => {})
+    .then(() => {
+      freqResyncPending = false;
+      if (freqResyncQueued) {
+        freqResyncQueued = false;
+        scheduleFreqReconcile(); // retry the reconcile that was skipped mid-flight
+      }
+    });
+}
+// Any explicit tuning action (the editor, the step buttons, a band button)
+// supersedes an in-flight drag/wheel gesture: cancel its throttled trailing send
+// and the pending wheel-settle timer so a late send cannot overwrite the newer
+// value the operator just asked for.
+function endFreqGesture() {
+  clearTimeout(wheelEndTimer);
+  wheelEndTimer = null;
+  freqSender.cancel();
+}
+// After a gesture settles, the 150 ms echo-suppression window can swallow a
+// frequency change made elsewhere (another connected browser, or the physical
+// dial). Once the window has lapsed, read the radio's actual frequency back so
+// the display reconciles with it; skipped if a new gesture has already started.
+let freqReconcileTimer = null;
+function scheduleFreqReconcile() {
+  clearTimeout(freqReconcileTimer);
+  freqReconcileTimer = setTimeout(() => {
+    if (!freqGestureActive()) resyncFrequencyFromRadio();
+  }, 200);
+}
+freqDisplay.addEventListener('pointerdown', (event) => {
+  if (event.button != null && event.button !== 0) return; // primary button only
+  freqDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    prevX: event.clientX,
+    prevT: event.timeStamp,
+    accumPx: 0,
+    moved: 0,
+  };
+  freqDisplay.setPointerCapture(event.pointerId);
+});
+freqDisplay.addEventListener('pointermove', (event) => {
+  if (!freqDrag || event.pointerId !== freqDrag.pointerId) return;
+  freqDrag.moved = Math.max(freqDrag.moved, Math.abs(event.clientX - freqDrag.startX));
+  if (!isScrubbing) {
+    if (freqDrag.moved <= DRAG_THRESHOLD_PX) return; // still a tap, not a scrub
+    if (tuningBlocked()) { freqDrag = null; return; } // can't tune now -> abandon
+    isScrubbing = true;
+    freqTuningGen++; // new gesture: invalidate any read-back still in flight
+  } else if (!canTuneNow()) {
+    abortScrub(event); // lockout engaged mid-drag: stop sending and re-sync
+    return;
+  }
+  const dt = Math.max(1, event.timeStamp - freqDrag.prevT);
+  const vel = ((freqDrag.prevX - event.clientX) / dt) * 1000; // px/s; dragging left = tune up
+  freqDrag.accumPx += freqDrag.prevX - event.clientX;
+  const stepped = pxToHz(freqDrag.accumPx, stepPer10px(vel));
+  freqDrag.accumPx = stepped.remainderPx;
+  freqDrag.prevX = event.clientX;
+  freqDrag.prevT = event.timeStamp;
+  if (stepped.hz && currentFreqHz != null) {
+    const next = clampHz(currentFreqHz + stepped.hz);
+    scrubVisual(next);
+    freqSender.call(next);
+  }
+});
+function endFreqDrag(event) {
+  if (!freqDrag || (event && event.pointerId !== freqDrag.pointerId)) return;
+  const wasScrubbing = isScrubbing;
+  const moved = freqDrag.moved;
+  try {
+    freqDisplay.releasePointerCapture(freqDrag.pointerId);
+  } catch {
+    // capture may already be gone
+  }
+  freqDrag = null;
+  if (wasScrubbing) {
+    isScrubbing = false;
+    settleScrub();
+  } else if (moved <= DRAG_THRESHOLD_PX && !tuningBlocked()) {
+    beginFreqEdit(); // a tap: fall through to type-to-enter
+  }
+}
+freqDisplay.addEventListener('pointerup', endFreqDrag);
+freqDisplay.addEventListener('pointercancel', endFreqDrag);
+// Keyboard / assistive-tech activation: Enter or Space on the focused display
+// fires a click with detail 0 (no pointer gesture). Pointer taps are handled by
+// the drag logic above and fire click with detail >= 1, so ignore those here to
+// avoid reopening the editor after a drag.
+freqDisplay.addEventListener('click', (event) => {
+  if (event.detail !== 0) return;
+  if (!tuningBlocked()) beginFreqEdit();
+});
+freqDisplay.addEventListener(
+  'wheel',
+  (event) => {
+    // Ignore horizontal-only scrolls (trackpad swipe, tilt-wheel): deltaY === 0
+    // carries no tuning intent, and treating it as a down-notch would quietly
+    // retune -- by a large step when hovering a high-value digit. Let the page
+    // handle the horizontal scroll normally (no preventDefault).
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    if (currentFreqHz == null || tuningBlocked(event)) return;
+    const now = performance.now();
+    // Coalesce a per-notch event burst / cap a fast spin: ignore events that
+    // arrive within WHEEL_MIN_STEP_MS of the last applied step, but keep the
+    // settle/reconcile fresh so the display still reconciles once scrolling stops.
+    if (now - lastWheelStepT < WHEEL_MIN_STEP_MS) {
+      scrubIgnoreUntil = now + 150;
+      clearTimeout(freqReconcileTimer);
+      clearTimeout(wheelEndTimer);
+      wheelEndTimer = setTimeout(settleScrub, 150);
+      return;
+    }
+    lastWheelStepT = now;
+    const digitEl = event.target.closest ? event.target.closest('.freq-digit') : null;
+    const step = digitEl && digitEl.dataset.stepHz ? Number(digitEl.dataset.stepHz) : event.shiftKey ? COARSE_STEP_HZ : FINE_STEP_HZ;
+    const dir = event.deltaY < 0 ? 1 : -1; // wheel up = tune up
+    const next = clampHz(currentFreqHz + dir * step);
+    freqTuningGen++; // new gesture: invalidate any read-back still in flight
+    scrubVisual(next);
+    freqSender.call(next);
+    scrubIgnoreUntil = now + 150;
+    // A fresh notch supersedes a reconcile scheduled by the previous gesture's
+    // settle, which would otherwise fire mid-gesture and undo this notch.
+    clearTimeout(freqReconcileTimer);
+    clearTimeout(wheelEndTimer);
+    wheelEndTimer = setTimeout(settleScrub, 150);
+  },
+  { passive: false }
+);
 freqInput.addEventListener('blur', commitFreqEdit);
 freqInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') freqInput.blur();
@@ -1372,14 +1671,104 @@ function stepFrequency(deltaHz) {
   // as a one-press way to clean up an already-off-grid frequency.
   const newFreq = Math.floor((currentFreqHz + deltaHz) / 1000) * 1000;
   if (newFreq <= 0) return;
-  link
-    .request('setFrequency', { value: newFreq })
-    .then(() => updateFrequencyDisplay(newFreq))
-    .catch((err) => showError(err.message));
+  // Step from the optimistic currentFreqHz and advance it immediately rather
+  // than waiting for the setFrequency ack. A held auto-repeat therefore
+  // accumulates successive steps instead of re-requesting the same target when a
+  // request is slower than the repeat interval, and sends go through the
+  // throttled sender (one send per 60 ms at the latest target, with a guaranteed
+  // trailing send), so a sustained hold can't build a CI-V backlog that keeps
+  // running after release. settleScrub() reconciles the readout with the radio
+  // once the presses stop; a rejected step surfaces via the sender's catch,
+  // which shows the error and re-reads the real frequency.
+  freqTuningGen++; // supersede any in-flight drag/wheel read-back
+  scrubVisual(newFreq);
+  freqSender.call(newFreq);
+  scrubIgnoreUntil = performance.now() + 150;
+  clearTimeout(freqReconcileTimer);
+  clearTimeout(wheelEndTimer);
+  wheelEndTimer = setTimeout(settleScrub, 150);
 }
 for (const step of FREQ_STEPS) {
   freqStepButtonEls[step.id].addEventListener('click', () => stepFrequency(step.deltaHz));
 }
+
+// Press-and-hold auto-repeat on the step buttons. The single tap is the
+// existing click above; holding past 400ms repeats every 120ms, accelerating
+// to 50ms after 1.5s. canTuneNow() gates each tick so a repeat stops the
+// moment the radio starts transmitting / is taken over / stops answering
+// (the click path keeps the existing 'can't change while transmitting' toast).
+const FREQ_HOLD_DELAY_MS = 400;
+const FREQ_REPEAT_MS = 120;
+const FREQ_FAST_REPEAT_MS = 50;
+const FREQ_ACCEL_AFTER_MS = 1500;
+// Only one step button can be held at a time, so a single module-level stop can
+// halt whichever is repeating. Exposed (stopFreqRepeat) so anything that should
+// cancel a hold -- opening the manual-entry editor, a release/cancel anywhere,
+// the tab losing focus -- can do so no matter which element missed its own
+// release event. On touch, pointerup/pointercancel on the button itself are
+// unreliable (the browser can treat the press as a pan and swallow them), which
+// is what left +/-kHz tuning on its own; explicit pointer capture + a hard set
+// of global nets below guarantee the repeat always stops.
+let activeFreqRepeatStop = null;
+function stopFreqRepeat() {
+  if (activeFreqRepeatStop) activeFreqRepeatStop();
+}
+for (const step of FREQ_STEPS) {
+  const btn = freqStepButtonEls[step.id];
+  let holdTimer = null;
+  let repeatTimer = null;
+  let holdStart = 0;
+  const stopRepeat = () => {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    clearInterval(repeatTimer);
+    repeatTimer = null;
+    if (activeFreqRepeatStop === stopRepeat) activeFreqRepeatStop = null;
+  };
+  const tick = () => {
+    if (!btn.isConnected || !canTuneNow()) {
+      stopRepeat();
+      return;
+    }
+    stepFrequency(step.deltaHz);
+    if (repeatTimer != null && Date.now() - holdStart >= FREQ_ACCEL_AFTER_MS) {
+      clearInterval(repeatTimer);
+      repeatTimer = setInterval(tick, FREQ_FAST_REPEAT_MS);
+    }
+  };
+  btn.addEventListener('pointerdown', (event) => {
+    if (event.button != null && event.button !== 0) return;
+    if (!canTuneNow()) return; // the click guard shows the message; just don't arm a repeat
+    stopFreqRepeat(); // never let two overlap
+    activeFreqRepeatStop = stopRepeat;
+    // Capture the pointer so this button is guaranteed the up/cancel event even
+    // if the finger drifts off it or the layout shifts under it.
+    try {
+      btn.setPointerCapture(event.pointerId);
+    } catch {
+      // capture unsupported / already gone
+    }
+    holdStart = Date.now();
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      repeatTimer = setInterval(tick, FREQ_REPEAT_MS);
+    }, FREQ_HOLD_DELAY_MS);
+  });
+  btn.addEventListener('pointerup', stopRepeat);
+  btn.addEventListener('pointercancel', stopRepeat);
+  btn.addEventListener('pointerleave', stopRepeat);
+  btn.addEventListener('lostpointercapture', stopRepeat);
+}
+// Global nets: any release/cancel anywhere (pointer OR raw touch -- iOS can fire
+// touchend without a matching pointerup), the window blurring, or the tab being
+// hidden halts a repeat whose own element missed its release.
+for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) {
+  window.addEventListener(ev, stopFreqRepeat);
+}
+window.addEventListener('blur', stopFreqRepeat);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopFreqRepeat();
+});
 
 // --- Bands ---
 // The server broadcasts frequency changes to *other* clients only (the
@@ -1445,6 +1834,7 @@ for (const band of BANDS) {
       tuneHellToBand(band.name);
       return;
     }
+    endFreqGesture(); // a band button supersedes any in-flight drag/wheel send
     link
       .request('setFrequency', { value: band.hz })
       .then(() => {
@@ -7149,6 +7539,7 @@ cwDashBtn.addEventListener('lostpointercapture', () => {
 // otherwise leave it out of step with the radio. One message for all.
 const TRANSMITTING_MESSAGE = "Can't change that while transmitting.";
 let radioTransmitting = false; // from the server: the connect snapshot and 'transmitting' events
+let radioAnswering = true; // from the server ('radio-answering'); false while CI-V isn't responding
 
 function isTransmitting() {
   return radioTransmitting || pttActive; // pttActive: this browser's own PTT, before the server says so
@@ -7207,6 +7598,21 @@ function refuseWhileTransmitting(event) {
   return true;
 }
 
+/** Silent predicate: may the operator tune right now? (drag/wheel/hold-repeat use this.) */
+function canTuneNow() {
+  return !isTransmitting() && !lanControl.active && radioAnswering;
+}
+
+/** Like refuseWhileTransmitting, but also blocks (silently) when the radio isn't answering. */
+function tuningBlocked(event) {
+  if (refuseWhileTransmitting(event)) return true;
+  if (!radioAnswering) {
+    event?.preventDefault?.();
+    return true; // the radio-not-answering banner already explains; no extra toast
+  }
+  return false;
+}
+
 link.addEventListener('transmitting', (event) => {
   radioTransmitting = !!event.detail.active;
 });
@@ -7220,6 +7626,7 @@ const RADIO_SILENT_MESSAGE =
   "The radio isn't answering. Check that it is on. If it is, its CI-V may have hung (RF in the USB lead can do this): switch the radio off and on. PiRO keeps trying.";
 function setRadioAnswering(answering) {
   const silent = answering === false; // older servers don't send it: answering
+  radioAnswering = !silent;
   radioLine.hidden = !silent;
   radioLine.textContent = silent ? RADIO_SILENT_MESSAGE : '';
 }
@@ -7230,7 +7637,6 @@ for (const el of [
   document.getElementById('modes'),
   document.getElementById('bands'),
   document.getElementById('function-controls'),
-  freqDisplay,
   tunerBtn,
   tuneBtn,
   ...document.querySelectorAll('.freq__step'),
