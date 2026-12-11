@@ -4,7 +4,12 @@
   --panel-border: #2a2f35;
   --panel-raised: #21262b;
   --text: #e8e6df;
-  --text-muted: #838a90;
+  /* Was grey (#838a90); now white, for contrast on a phone outdoors. White
+     text is bold, and the former grey text keeps its normal weight, so
+     the two still look different. */
+  --text-muted: var(--text);
+  /* The old grey, kept for lines that aren't text (hover borders). */
+  --line-muted: #838a90;
   --led-green: #4fd67a;
   --led-amber: #e8a33d;
   --led-red: #e05252;
@@ -27,14 +32,32 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
+  /* White text is bold. Text in another colour sets its own weight below. */
+  font-weight: 700;
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding: 24px;
 }
 
-button {
+button,
+input,
+select,
+option,
+textarea {
   font-family: inherit;
+  font-weight: inherit;
+}
+
+/* Placeholder text was the browser's grey: white now, at normal weight, so
+   it still looks different from typed (bold) text. */
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+  font-weight: 400;
+}
+
+button {
   color: inherit;
 }
 
@@ -71,7 +94,7 @@ button {
 
 .panel__title {
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.01em;
   margin: 0;
 }
@@ -83,6 +106,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .app-version:empty {
@@ -115,6 +139,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* "(2)" after "Connected": how many browsers are connected. Sits close to the text. */
@@ -178,6 +203,7 @@ button {
 .freq__step-unit {
   font-size: 0.7rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .freq__display {
@@ -219,6 +245,7 @@ button {
   .freq-digit:hover {
     background: rgba(74, 222, 128, 0.3);
     color: var(--led-green);
+    font-weight: 400;
     box-shadow: 0 0 0 1px rgba(74, 222, 128, 0.7), 0 0 8px rgba(74, 222, 128, 0.45);
   }
 }
@@ -304,6 +331,7 @@ button {
   letter-spacing: 0.02em;
   text-align: center;
   color: var(--text);
+  font-weight: 700;
 }
 
 .freq__input:focus {
@@ -322,6 +350,7 @@ button {
 .row-group__label {
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .chips {
@@ -336,12 +365,22 @@ button {
    CW/RTTY/FT8/FreeDV — see MODE_CHIPS in app.js). */
 .chips--grid-5 {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .chips--grid-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* In these fixed grids the column sets the width, so a chip needs little
+   side padding. With the full 12px, bold "160m" was wider than a fifth
+   of a phone screen and the band row ran past the panel's edge. */
+.chips--grid-5 > .chip,
+.chips--grid-4 > .chip {
+  padding-left: 4px;
+  padding-right: 4px;
+  min-width: 0;
 }
 
 .chip {
@@ -354,7 +393,7 @@ button {
 }
 
 .chip:hover:not(:disabled) {
-  border-color: var(--text-muted);
+  border-color: var(--line-muted);
 }
 
 .chip:disabled {
@@ -365,6 +404,7 @@ button {
 .chip--active {
   border-color: var(--led-green);
   color: var(--led-green);
+  font-weight: 400;
   background: color-mix(in srgb, var(--led-green) 12%, var(--panel-raised));
 }
 
@@ -392,6 +432,7 @@ button {
 .scope-span__label {
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -411,6 +452,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
   min-width: 4.5em;
   text-align: right;
 }
@@ -463,6 +505,7 @@ button {
   font-size: 0.95rem;
   letter-spacing: 0.04em;
   color: var(--text);
+  font-weight: 700;
 }
 
 /* --- FT8 panel --- */
@@ -493,6 +536,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .ft8-table {
@@ -517,6 +561,7 @@ button {
 
 .ft8-table__head {
   color: var(--text-muted);
+  font-weight: 400;
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -574,9 +619,11 @@ button {
    decoded message reads as the primary content; keep the message bright. */
 #ft8-table .ft8-table__row > span {
   color: var(--text-muted);
+  font-weight: 400;
 }
 #ft8-table .ft8-table__row > span:last-child {
   color: var(--text);
+  font-weight: 700;
 }
 
 /* Phones / very narrow windows: the fixed UTC/dt/Freq/SNR columns leave the
@@ -602,6 +649,7 @@ button {
 .ft8-table__empty {
   padding: 10px 8px;
   color: var(--text-muted);
+  font-weight: 400;
   font-size: 0.8rem;
   text-align: center;
 }
@@ -620,6 +668,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.9rem;
   color: var(--text);
+  font-weight: 700;
   text-transform: uppercase;
 }
 
@@ -631,12 +680,14 @@ button {
 .ft8-composer__send--cancel {
   border-color: var(--led-red);
   color: var(--led-red);
+  font-weight: 400;
   background: color-mix(in srgb, var(--led-red) 14%, var(--panel-raised));
 }
 /* Auto-send armed: amber to signal it will transmit replies on its own. */
 .ft8-composer__auto.is-armed {
   border-color: var(--led-amber);
   color: var(--led-amber);
+  font-weight: 400;
   background: color-mix(in srgb, var(--led-amber) 16%, var(--panel-raised));
 }
 .ft8-composer__send:disabled {
@@ -648,6 +699,7 @@ button {
   margin: 0;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .ft8-status[hidden] {
@@ -659,6 +711,7 @@ button {
    operator notices the outgoing message differs from what they typed. */
 .ft8-status--warn {
   color: var(--led-amber);
+  font-weight: 400;
 }
 /* On-air transmit status: red, and wins over --warn (placed after it) so a
    keyed radio always reads red. */
@@ -675,6 +728,7 @@ button {
   margin: 0;
   font-size: 0.75rem;
   color: var(--led-amber);
+  font-weight: 400;
 }
 
 .ft8-qso-status[hidden] {
@@ -709,6 +763,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.9rem;
   color: var(--text);
+  font-weight: 700;
 }
 
 .freedv-report__message {
@@ -724,6 +779,7 @@ button {
   margin: 0;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .freedv-report__status[hidden] {
@@ -759,6 +815,7 @@ button {
 .control__name {
   font-size: 0.66rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .control__sep {
@@ -797,6 +854,7 @@ button {
 .tx-power__label {
   font-size: 0.66rem;
   color: var(--text-muted);
+  font-weight: 400;
   text-align: center;
 }
 
@@ -810,6 +868,7 @@ button {
   font-family: inherit;
   font-size: 0.82rem;
   color: var(--text);
+  font-weight: 700;
   text-align: center;
   text-align-last: center;
   appearance: none; /* no arrow: it would take a third of a narrow menu */
@@ -857,6 +916,7 @@ button {
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
+  font-weight: 400;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -989,6 +1049,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .scope__body {
@@ -1050,6 +1111,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -1078,6 +1140,7 @@ button {
   padding: 16px;
   background: color-mix(in srgb, var(--panel) 88%, transparent);
   color: var(--text-muted);
+  font-weight: 400;
   font-size: 0.8rem;
 }
 
@@ -1098,6 +1161,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   color: var(--text-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -1114,6 +1178,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--led-green);
+  font-weight: 400;
   background: var(--panel-raised);
   border: 1px solid var(--panel-border);
   border-radius: 4px;
@@ -1139,6 +1204,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* The meter's title: tap to change what it shows (S-meter, SWR, ALC). */
@@ -1208,6 +1274,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.58rem;
   color: var(--text-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -1235,7 +1302,7 @@ button {
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
   user-select: none;
@@ -1251,6 +1318,8 @@ button {
   background: color-mix(in srgb, var(--led-red) 18%, var(--panel-raised));
   border-color: var(--led-red);
   color: var(--led-red);
+  /* Red, not white: keeps .ptt's former weight. */
+  font-weight: 600;
 }
 
 /* RTTY / JTTY text entry — replaces the PTT button while the TTY chip is
@@ -1277,6 +1346,7 @@ button {
   font-family: var(--font-mono);
   font-size: 1rem;
   color: var(--text);
+  font-weight: 700;
   text-transform: uppercase;
 }
 
@@ -1298,6 +1368,7 @@ button {
   margin: 0;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
   text-align: center;
 }
 
@@ -1318,7 +1389,7 @@ button {
   border: 1px solid var(--panel-border);
   border-radius: 6px;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
   user-select: none;
@@ -1334,6 +1405,7 @@ button {
   background: color-mix(in srgb, var(--led-red) 18%, var(--panel-raised));
   border-color: var(--led-red);
   color: var(--led-red);
+  font-weight: 400;
 }
 
 .cw-paddle__wpm {
@@ -1344,6 +1416,7 @@ button {
   gap: 2px;
   font-size: 0.65rem;
   color: var(--text-muted);
+  font-weight: 400;
   white-space: nowrap;
 }
 
@@ -1356,6 +1429,7 @@ button {
   font-family: inherit;
   font-size: 0.85rem;
   color: var(--text);
+  font-weight: 700;
   text-align: center;
 }
 
@@ -1369,6 +1443,7 @@ button {
   border: 1px solid var(--led-red);
   border-radius: 4px;
   color: var(--text);
+  font-weight: 700;
   font-size: 0.9rem;
 }
 
@@ -1382,6 +1457,7 @@ button {
   border: 1px solid var(--led-amber);
   border-radius: 4px;
   color: var(--text);
+  font-weight: 700;
   font-size: 0.9rem;
 }
 
@@ -1392,6 +1468,7 @@ button {
   border: 1px solid var(--led-red);
   border-radius: 4px;
   color: var(--text);
+  font-weight: 700;
   font-size: 0.85rem;
 }
 
@@ -1424,6 +1501,7 @@ button {
   gap: 6px;
   font-size: 0.8rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* Needed because .tty-composer__freq sets display: flex, which would
@@ -1437,6 +1515,7 @@ button {
   padding: 4px 6px;
   font-family: var(--font-mono);
   color: var(--text);
+  font-weight: 700;
   background: #08080f;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
@@ -1456,6 +1535,7 @@ button {
   font-size: 0.9rem;
   line-height: 1.35;
   color: var(--text);
+  font-weight: 700;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1463,6 +1543,7 @@ button {
 /* This station's own transmissions, inline in the transcript. */
 .olivia-rx__own {
   color: var(--led-amber);
+  font-weight: 400;
 }
 
 .olivia-rx__tune {
@@ -1515,6 +1596,7 @@ button {
   font-family: var(--font-mono);
   text-transform: uppercase;
   color: var(--text);
+  font-weight: 700;
   background: #08080f;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
@@ -1528,6 +1610,7 @@ button {
   margin-bottom: 6px;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .vara-rx__heard[hidden] {
@@ -1543,11 +1626,13 @@ button {
 /* A VarAC CQ's slot offset ("+750"), or "beacon". */
 .vara-rx__heard-slot {
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* PiRO's own lines about the link ("Connected to VK3ABC"). */
 .vara-rx__note {
   color: var(--text-muted);
+  font-weight: 400;
   font-style: italic;
 }
 
@@ -1565,11 +1650,13 @@ button {
 .js8-rx__hint {
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* JS8: this station's own messages, and messages to it. */
 .js8-table__row--own > span:last-child {
   color: var(--led-amber);
+  font-weight: 400;
 }
 
 .js8-table__row--to-me {
@@ -1583,11 +1670,13 @@ button {
 
 .stt-rx__time {
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* A word Whisper wasn't sure of. */
 .stt-rx__low {
   color: var(--text-muted);
+  font-weight: 400;
   opacity: 0.7;
 }
 
@@ -1601,6 +1690,7 @@ button {
   margin-top: 4px;
   font-size: 0.7rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 /* SSTV receive panel: the picture at full panel width (it is 320-800
@@ -1779,6 +1869,7 @@ button {
   padding: 4px 6px;
   background: var(--panel-raised);
   color: var(--text);
+  font-weight: 700;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   font-family: var(--font-mono);
@@ -1793,6 +1884,7 @@ button {
   padding: 4px;
   background: var(--panel-raised);
   color: var(--text);
+  font-weight: 700;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   font-size: 0.8rem;
@@ -1828,7 +1920,7 @@ button {
 }
 
 .sstv-tx__progress-label {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .sstv-tx__progress-time {
@@ -1914,11 +2006,12 @@ button {
 
 .notes__item:first-child {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .notes__item:not(:first-child) {
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .notes__time {
@@ -1940,6 +2033,7 @@ button {
   padding: 6px 8px;
   background: var(--panel-raised);
   color: var(--text);
+  font-weight: 700;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
   font-size: 0.85rem;
@@ -2029,6 +2123,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .wspr-status[hidden] {
@@ -2048,6 +2143,7 @@ button {
   padding: 0;
   font: inherit;
   color: var(--led-amber);
+  font-weight: 400;
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -2059,6 +2155,7 @@ button {
   padding: 14px 16px;
   background: var(--panel);
   color: var(--text);
+  font-weight: 700;
   border: 1px solid var(--panel-border);
   border-radius: 8px;
 }
@@ -2077,7 +2174,7 @@ button {
 .conditions__title {
   margin: 0;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .conditions__table {
@@ -2111,7 +2208,7 @@ button {
   min-width: 4.6em;
   padding: 1px 6px;
   border-radius: 4px;
-  font-weight: 600;
+  font-weight: 700;
   font-size: 0.8rem;
   text-align: center;
 }
@@ -2129,12 +2226,14 @@ button {
   font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .conditions__note {
   margin: 10px 0 0;
   font-size: 0.75rem;
   color: var(--text-muted);
+  font-weight: 400;
   line-height: 1.4;
 }
 
@@ -2217,6 +2316,7 @@ button {
   font-family: var(--font-mono);
   font-size: 0.68rem;
   color: var(--text-muted);
+  font-weight: 400;
 }
 
 .fax-station--off-air {
@@ -2276,6 +2376,7 @@ button {
   margin: 0;
   font-size: 0.7rem;
   color: var(--text-muted);
+  font-weight: 400;
   text-align: center;
 }
 .tx-adjust-pop__readout {
@@ -2285,6 +2386,7 @@ button {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--text);
+  font-weight: 700;
 }
 
 .tx-adjust-pop__close {
@@ -2295,6 +2397,7 @@ button {
   font-size: 1rem;
   line-height: 1;
   color: var(--text-muted);
+  font-weight: 400;
   background: transparent;
   border: 1px solid var(--panel-border);
   border-radius: 4px;
@@ -2302,7 +2405,8 @@ button {
 }
 .tx-adjust-pop__close:hover {
   color: var(--text);
-  border-color: var(--text-muted);
+  font-weight: 700;
+  border-color: var(--line-muted);
 }
 .tx-power__value--open {
   outline: 2px solid var(--led-green);

@@ -6325,3 +6325,31 @@ Two fixes to the step buttons and the reconcile read-back:
   redirect, is not stored, and the cached file stays. The redirect test
   fails without the fix. manual-tty-ui.js: all 402 checks pass.
 - Service-worker cache v175.
+
+### Text: white is bold, grey is white (v176)
+- **New (requested).** White text is now bold, and grey text is now white.
+  The former grey text keeps its normal weight, so labels and hints still
+  look different from the main text.
+- How: `--text-muted` (was grey #838a90) is now the same white as `--text`.
+  `body` is bold, and form controls inherit it. Rules that colour text
+  green, amber or red, and the former grey rules, keep their own weight
+  (most say `font-weight: 400` now). The PTT button keeps its red text at
+  its old weight while transmitting. The browser's grey placeholder text
+  ("Note to other operators") is white too, at normal weight. The
+  "Logged out" page follows the same rule.
+- Not text, so left alone: the hover borders keep the old grey (new token
+  `--line-muted`). Disabled buttons are still dimmed (they are faded, not
+  grey). Faded low-confidence speech-to-text words and off-air fax stations
+  also stay faded.
+- **Band row overflow (an older layout bug made worse by bold).** The band
+  chips used `repeat(5, 1fr)` columns, which can't shrink below their
+  content. On a 390 px phone, "160m" with 12 px side padding was wider than
+  a fifth of the panel, and 20m and 6m ran past its edge. Bold made it
+  worse. The band and mode grids now use `minmax(0, 1fr)` with 4 px side
+  padding on their chips. Checked at 390 and 360 px.
+- Tests: a browser check recorded the colour and weight of all 231 text
+  elements before and after. Every white one is now bold (123), every grey
+  one is white at its old weight (96), and the coloured ones are unchanged
+  (3). npm test and manual-tty-ui.js (402 checks, including the one-line
+  control rows at 430, 390 and 360 px) pass.
+- Service-worker cache v176.
