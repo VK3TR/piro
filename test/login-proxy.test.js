@@ -110,7 +110,7 @@ test('PiRO serves the logged-out page and answers the login check with 200', asy
 
 // --- The service worker, run in a vm with fake caches and fetch. ---
 
-function loadServiceWorker({ online = true } = {}) {
+function loadServiceWorker({ online = true, respond = null } = {}) {
   const listeners = {};
   const cache = new Map([['/', 'cached /'], ['/index.html', 'cached index'], ['/app.js', 'cached app.js']]);
   const fetched = [];
@@ -126,13 +126,13 @@ function loadServiceWorker({ online = true } = {}) {
     URL,
     caches: {
       match: async (req) => cache.get(key(req)),
-      open: async () => ({ put: async () => {}, addAll: async () => {} }),
+      open: async () => ({ put: async (req, res) => cache.set(key(req), res.body), addAll: async () => {} }),
       keys: async () => [],
     },
     fetch: async (req) => {
       fetched.push(key(req));
       if (!online) throw new TypeError('Failed to fetch');
-      return { ok: true, body: `network ${key(req)}`, clone() { return this; } };
+      return { ok: true, type: 'basic', redirected: false, body: `network ${key(req)}`, clone() { return this; }, ...(respond ? respond(key(req)) : {}) };
     },
   };
   vm.runInNewContext(fs.readFileSync(path.join(CLIENT_DIR, 'sw.js'), 'utf8'), sandbox);
@@ -144,7 +144,7 @@ function loadServiceWorker({ online = true } = {}) {
     });
     return responded;
   };
-  return { request, fetched };
+  return { request, fetched, cache };
 }
 
 test('service worker: a page load goes to the network first', async () => {
@@ -271,4 +271,23 @@ test('login on: the WebSocket needs a signed-in user, and only on /', async (t) 
   t.after(() => ws.close());
   await new Promise((r) => setTimeout(r, 50));
   assert.equal([...cs.clients][0].loginUser, 'vk3abc', 'the server knows who it is');
+});
+
+test('service worker: a fresh app file is kept for offline use', async () => {
+  const sw = loadServiceWorker();
+  await sw.request('/scope.js', 'no-cors');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sw.cache.get('/scope.js'), 'network /scope.js');
+});
+
+test("service worker: a sign-in page reached by a redirect is not stored as an app file", async () => {
+  const sw = loadServiceWorker({ respond: () => ({ redirected: true, body: '<h1>Sign in</h1>' }) });
+  const res = await sw.request('/app.js', 'no-cors');
+  assert.equal(res.body, '<h1>Sign in</h1>', 'the page still gets the answer');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(sw.cache.get('/app.js'), 'cached app.js', 'the cached app.js is untouched');
+  const opaque = loadServiceWorker({ respond: () => ({ type: 'opaqueredirect', ok: false, body: '' }) });
+  await opaque.request('/app.js', 'no-cors');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(opaque.cache.get('/app.js'), 'cached app.js');
 });
