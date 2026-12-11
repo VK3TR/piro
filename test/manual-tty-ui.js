@@ -77,6 +77,8 @@ class Civ extends EventEmitter {
   const writes = [];
   const capture = new EventEmitter();
   const audioBridge = { sampleRate: 48000, capture, playback: { write: (b) => writes.push(b), restart() { this.restarted = (this.restarted || 0) + 1; } } };
+  // The modes send generated audio through AudioBridge#writeGenerated (TX Adjust, v152): unity gain here.
+  audioBridge.writeGenerated = (b) => audioBridge.playback.write(b);
   const tty = new TtyBridge({ controlServer: server, audioBridge, pttReleaseMarginMs: 20 });
   tty.start();
   const jttyRx = new JttyDecoderBridge({ controlServer: server, audioBridge });
@@ -176,6 +178,14 @@ class Civ extends EventEmitter {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`http://localhost:${port}/`);
   await page.waitForFunction(() => !document.getElementById('tty-send-btn').disabled, null, { timeout: 8000 });
+  // At phone width the RX Functions panel (v168) starts collapsed: open it, as
+  // an operator would, so the checks below can see its buttons.
+  {
+    const fd = await page.evaluate(() => document.getElementById('functions-details').open);
+    check(fd === false, 'at phone width the RX Functions panel starts collapsed');
+    await page.locator('.functions__summary').click();
+    check(await page.evaluate(() => document.getElementById('functions-details').open), 'tapping "RX Functions" opens it');
+  }
 
   // The title is "PiRO" and links to the source (AGPL); the old "Source" link is gone
   {
@@ -1501,7 +1511,7 @@ class Civ extends EventEmitter {
     // Mic: shown with the PTT button, not in the text modes or FT8
     const micShown = () => page.locator('#mic-gain').isVisible();
     check((await micShown()) && (await page.locator('#ptt-btn').isVisible()), 'SSB: the Mic menu shows, left of Power');
-    const boxes = await Promise.all(['#mic-gain', '.tx-power:not(#mic-gain)'].map((sel) => page.locator(sel).boundingBox()));
+    const boxes = await Promise.all(['#mic-gain', '.tx-power:not(#mic-gain):not(#digital-tx-gain)'].map((sel) => page.locator(sel).boundingBox()));
     check(boxes[0].x < boxes[1].x && Math.abs(boxes[0].y - boxes[1].y) < 10, 'Mic sits just left of Power, on the same row');
     // Speaker, Audio, Tuner, Tune, Mic and Power all on one line, at this phone width and narrower ones
     for (const width of [430, 390, 360]) {
