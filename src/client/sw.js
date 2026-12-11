@@ -5,7 +5,7 @@
 // can't intercept ws:// traffic anyway, and rig state should never be
 // served stale from cache.
 
-const CACHE_NAME = 'piro-shell-v174';
+const CACHE_NAME = 'piro-shell-v175';
 
 const SHELL_ASSETS = [
   '/',
@@ -53,6 +53,11 @@ function bypass(url) {
   return url.pathname.startsWith('/oauth2/') || url.pathname === '/logged-out.html' || url.search.includes('auth-check');
 }
 
+/** A response worth keeping for offline use: a plain 200 from PiRO itself, not redirected. */
+function cacheable(response) {
+  return response.ok && !response.redirected && response.type === 'basic';
+}
+
 self.addEventListener('fetch', (event) => {
   // Only handle same-origin GET requests for the app shell; let
   // everything else (in particular, nothing — WS isn't fetch) pass
@@ -78,11 +83,13 @@ self.addEventListener('fetch', (event) => {
   // Network-first for shell assets: on a LAN the Pi is always fast, so this
   // keeps CSS/JS in step with the (also network-first) page instead of lagging a
   // reload behind it. The cache is the offline fallback, refreshed on every
-  // successful fetch.
+  // successful fetch. Only a direct answer from PiRO is cached: behind a
+  // login proxy, an expired login can redirect a request for app.js to a
+  // sign-in page, and that page must not be stored as app.js.
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response.ok) {
+        if (cacheable(response)) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }

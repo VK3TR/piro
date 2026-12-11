@@ -14,7 +14,7 @@ Hamlib, no separate audio server and no extra apps.
 Written by VK3TR. Licensed AGPL-3.0-only (see
 [Licence](#licence)).
 
-**Current build: v174.** This is the version the app shows next to its title.
+**Current build: v175.** This is the version the app shows next to its title.
 It is the `CACHE_NAME` number in `src/client/sw.js`, which goes up with every
 change to the web app.
 
@@ -3330,6 +3330,10 @@ The test files:
                            using stub civ/controlServer/audioBridge/
                            decoder(s) — the DSP/model itself is covered
                            above, this only tests the wiring around it
+  rtty-decoder.test.js    RTTY (Baudot) decoder: letters and figures
+                           shift, each code's character
+  rtty-decoder-bridge.test.js  RTTY receive bridge: attaches only in RTTY
+                           mode, decoder reset on entry, reversed shift
   slot-clock.test.js      unit tests for FT8's UTC 15-second slot-boundary
                            arithmetic and the SlotClock event-firing
                            behavior, against an injected fake scheduler
@@ -3370,6 +3374,9 @@ The test files:
                            itself; received audio held back while it
                            flows; only in voice modes and FreeDV; off with
                            TX_AUDIO_ECHO=off; end to end over WebSocket
+  digital-tx-gain.test.js TX Adjust: generated digital audio scaled in
+                           one place (writeGenerated), attenuation only;
+                           microphone audio untouched
   tx-safety.test.js       transmit safety (issues #75-#79), with a stand-in
                            radio that rejects PTT-off: release confirmed or
                            reported; settings put back only once unkeyed
@@ -3535,6 +3542,24 @@ The test files:
                            someone answering our own CQ — including
                            picking the strongest reply out of a pileup
                            and manually overriding that pick)
+  ft8-auto-sequencer.test.js  FT8/FT4 Auto: the server's own reply
+                           sequence (report, R-report, RR73, 73) as caller
+                           and as CQer, then disarms; other stations ignored
+  psk-reporter.test.js    PSK Reporter spots: what is spotted, and the
+                           IPFIX packet format
+  freedv-reporter.test.js FreeDV Reporter: connects only with callsign,
+                           grid and spotting on, and only once
+  rade-bridge.test.js     FreeDV RADE bridge: receive and transmit
+                           pipelines attached for the RADE variant only
+  rade-pipeline.test.js   RADE process chain: one process per stage, run
+                           through stdbuf, errors reported
+  rnnoise-filter.test.js  RNNoise: rnnoise_demo started with its two
+                           FIFOs, errors reported
+  hamnoise-filter.test.js HamNoise: the CW and voice models and the
+                           model quality setting
+  freq-dial.test.mjs      the frequency tuning bar's logic: drag speed,
+                           pixels to Hz, digit steps, and the limit on
+                           how often it sends a new frequency
   manual-civ-test.js      manual smoke test against a real radio (CI-V only)
   manual-ws-test.js       manual smoke test against a running server, over
                            the network

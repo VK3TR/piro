@@ -5962,6 +5962,23 @@ already-encoded audio with no encode on the critical path.
   and sends replySlotMs). Test: ft8-bridge.test.js.
 - Service-worker cache v154.
 
+### FT8/FT4: double-click a decode row to send (v156)
+
+Builds on the existing click-to-engage guided QSO: a **single click** still
+engages (prefills the next message / tracks the QSO), but it is now deferred
+on a short (250 ms) timer so a **double-click** can pre-empt it and **send
+right away** -- the point-and-click way to answer a CQ or fire off a reply.
+
+- Keys off the native `dblclick` event, which a touchscreen does not fire, so
+  on a phone/tablet a **tap stages** the message (the Send button pulses via
+  applyFt8Suggestion) and you tap Send to transmit. No device detection; a
+  mouse/trackpad double-click still sends.
+- The single-click engage is factored into `engageFt8Row()`, shared by the
+  dblclick handler. If Send is pressed inside the 250 ms window, the pending
+  row selection is **flushed first** (flushPendingRowSelection), so Send uses
+  the row the operator picked, not the previous composer contents.
+- Client only: app.js. Service-worker cache v156.
+
 ### FT8/FT4 usability: Stop a queued send, auto-select the partner's reply (v157)
 
 Two more point-and-click conveniences on the guided-QSO flow, on top of the
@@ -6092,6 +6109,17 @@ reads `slot HH:MM:SSZ · Even` and the scheduled-send status reads
 queued for. Client only (app.js, via the existing slotParityLabel()).
 Service-worker cache v164.
 
+### FT8/FT4: don't let a double-click send behind a live transmission (v165)
+
+Review fix (P2). While a reply was scheduled or on the air (the Send button
+showing **Stop**, or disabled), double-clicking a guided decode row still
+called `sendFt8Message()` -- the button guards the click path but the native
+`dblclick` handler bypassed it. That queued a second transmission behind the
+live one and overwrote the on-air status; when the first finished, its `sent`
+restored the normal Send button while the second reply stayed queued with no
+Stop control. The dblclick handler now ignores its send while `ft8SendInFlight`
+(a single click still stages the row). Client only. Service-worker cache v165.
+
 ### FT8/FT4: Auto mode (hands-free guided QSOs, server-sequenced) (v166)
 
 An **Auto** toggle beside Send that runs a guided QSO to completion without
@@ -6149,34 +6177,6 @@ Switching FT4 <-> FT8 cancels a pending early decode so the new grid is decoded
 cleanly. Server only (`audio/ft8-bridge.js`), no build change, so it ships in
 v166.
 
-### FT8/FT4: don't let a double-click send behind a live transmission (v165)
-
-Review fix (P2). While a reply was scheduled or on the air (the Send button
-showing **Stop**, or disabled), double-clicking a guided decode row still
-called `sendFt8Message()` -- the button guards the click path but the native
-`dblclick` handler bypassed it. That queued a second transmission behind the
-live one and overwrote the on-air status; when the first finished, its `sent`
-restored the normal Send button while the second reply stayed queued with no
-Stop control. The dblclick handler now ignores its send while `ft8SendInFlight`
-(a single click still stages the row). Client only. Service-worker cache v165.
-
-### FT8/FT4: double-click a decode row to send (v156)
-
-Builds on the existing click-to-engage guided QSO: a **single click** still
-engages (prefills the next message / tracks the QSO), but it is now deferred
-on a short (250 ms) timer so a **double-click** can pre-empt it and **send
-right away** -- the point-and-click way to answer a CQ or fire off a reply.
-
-- Keys off the native `dblclick` event, which a touchscreen does not fire, so
-  on a phone/tablet a **tap stages** the message (the Send button pulses via
-  applyFt8Suggestion) and you tap Send to transmit. No device detection; a
-  mouse/trackpad double-click still sends.
-- The single-click engage is factored into `engageFt8Row()`, shared by the
-  dblclick handler. If Send is pressed inside the 250 ms window, the pending
-  row selection is **flushed first** (flushPendingRowSelection), so Send uses
-  the row the operator picked, not the previous composer contents.
-- Client only: app.js. Service-worker cache v156.
-
 ### Scope: self-heal after a radio power-cycle (v166)
 
 The IC-7300 clears its scope waveform-data output setting when it is switched
@@ -6191,6 +6191,7 @@ unresponsive at startup (e.g. powered off), so the scope also comes up on its
 own once the radio responds rather than staying disabled for the session.
 Server only (`server/scope-bridge.js`, `server/index.js`), no build change, so
 it is also in v166.
+
 ### Interactive frequency tuning bar (v167)
 
 The frequency readout is now a tuning dial, keeping the same
@@ -6298,3 +6299,29 @@ Two fixes to the step buttons and the reconcile read-back:
   `rttyAfskInFlight` -- matching the normal `frequency` handler -- so the
   temporary offset never lands on the readout/scope; the transmit-end handler
   restores the real frequency.
+
+### Housekeeping: offline cache, browser test, notes order, test list (v175)
+- **A real bug, in the service worker.** Since v168 it caches every
+  successful answer for an app file, for offline use. Behind a login proxy,
+  an expired login can redirect a request for `app.js` to a sign-in page on
+  the same site. That page answers 200, so it would have been stored as
+  `app.js`, and an offline start would then load a web page as the app's
+  code. Now only a plain answer from PiRO itself is cached: not redirected,
+  same origin (`cacheable()` in sw.js). Nothing changes online.
+- **The browser test runs to the end again.** manual-tty-ui.js had stopped
+  at the JTTY Send step since v152, so nothing after it was checked. Its
+  stand-in AudioBridge had no `writeGenerated()` (added with TX Adjust), so
+  every generated transmission failed with "writeGenerated is not a
+  function". Two later checks were out of date too: the RX Functions panel
+  starts collapsed at phone width (v168), and the Power selector also
+  matched the TX Adjust control. All three were in the test, not the app.
+- **These notes are in build order again.** Sections v155 to v174 had been
+  appended in merge order (v156 and v165 came after v166). Moved, not
+  changed. Three sections share v166, from PRs built at the same time.
+- **The README's test list** now names all the test files. Eleven were
+  missing, including ft8-auto-sequencer.test.js and freq-dial.test.mjs.
+- Tests: login-proxy.test.js: an app file fetched fresh is kept for
+  offline use; a sign-in page reached by a redirect, or an opaque
+  redirect, is not stored, and the cached file stays. The redirect test
+  fails without the fix. manual-tty-ui.js: all 402 checks pass.
+- Service-worker cache v175.
