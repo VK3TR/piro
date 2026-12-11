@@ -13,6 +13,7 @@ const { RigctlServer } = require('./rigctl-server');
 const { IcomLanServer } = require('./icom-lan-server');
 const { watchRadio } = require('./radio-watch');
 const { loginConfigErrors } = require('./login-proxy');
+const { parseScopeLevels } = require('./scope-levels');
 const { RttyDecoderBridge } = require('./rtty-decoder-bridge');
 const { JttyDecoderBridge } = require('./jtty-decoder-bridge');
 const { OliviaDecoderBridge } = require('./olivia-decoder-bridge');
@@ -408,6 +409,10 @@ const IDLE_LOGOUT_MINUTES = (() => {
   }
   return Math.min(1440, n);
 })();
+// RF waterfall colours: the raw scope sample values at S9 and S9+60 dB
+// (SCOPE_S9_LEVEL, SCOPE_TOP_LEVEL). See scope-levels.js.
+const SCOPE_LEVELS = parseScopeLevels(process.env);
+
 const IDLE_LOGOUT_URL = (() => {
   const raw = (process.env.IDLE_LOGOUT_URL || '').trim();
   if (!raw) return '/oauth2/sign_out?rd=%2Flogged-out.html';
@@ -555,6 +560,7 @@ async function main() {
     allowedOrigins: ALLOWED_ORIGINS,
     digitalTxGainMinDb: DIGITAL_TX_GAIN_MIN_DB,
     idleLogout: { minutes: IDLE_LOGOUT_MINUTES, url: IDLE_LOGOUT_URL },
+    scopeLevels: SCOPE_LEVELS,
   });
   if (lan) {
     controlServer.on('client-connected', (ws) => {

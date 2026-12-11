@@ -6377,3 +6377,28 @@ Two fixes to the step buttons and the reconcile read-back:
   taps chips, in the second browser and after a reload. npm test and
   manual-tty-ui.js (412 checks) pass.
 - Service-worker cache v177.
+
+### Waterfall: Turbo to S9, white at S9+60 (v178)
+- **New (requested).** The RF waterfall uses the Turbo colours only from
+  0 up to S9. Above S9 it goes bright red, orange and yellow, and is white
+  at S9+60 dB ("proposal B"). Signals at S9 and above stand out, and
+  brightness keeps rising with strength. Before, Turbo was spread over the
+  whole 0 to 255 range, so its top (dark red) was darker than its middle.
+- The FT8 and digital-mode audio waterfall has no S-units, so it keeps
+  Turbo over 0 to 255. `amplitudeToColor(value)` with no levels is the old
+  map; `amplitudeToColor(value, {s9, top})` is the new one.
+- The scope samples are raw numbers, not S-meter readings. The S9 and
+  S9+60 sample values are server settings, `SCOPE_S9_LEVEL` (default 100)
+  and `SCOPE_TOP_LEVEL` (default 160), sent in the connect snapshot as
+  `scopeLevels` (src/server/scope-levels.js). The defaults assume the
+  IC-7300 sends 0 to 160 at about 1 dB a step. They have not been checked
+  against a real signal; the README says how to read them with
+  manual-scope-test.js.
+- Tests: scope-display.test.mjs checks that 0 to S9 covers Turbo, the
+  tail colours at S9+20, +40 and +60, that brightness never falls from S9
+  to S9+60, that the S9 point moves with the levels, and the level checks.
+  New scope-levels.test.js checks the settings (defaults, bad values, top
+  not above S9) and scopeLevels in the snapshot. A browser render of the
+  real ScopeDisplay with test lines was checked by eye. npm test and
+  manual-tty-ui.js pass.
+- Service-worker cache v178.

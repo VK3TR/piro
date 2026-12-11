@@ -6,6 +6,10 @@
 // since this only needs a line plot and a scrolling colormapped image,
 // both cheap to draw directly at the ~5-10Hz this data arrives.
 //
+// Since v178 the RF waterfall uses Turbo only from 0 up to S9, then a hot
+// tail to white at S9+60 (see DEFAULT_SCOPE_LEVELS and amplitudeToColor());
+// the notes below describe the Turbo part.
+//
 // Color choice: Google's "Turbo" colormap — an improved rainbow palette
 // designed for exactly this kind of scalar-field visualization (see
 // https://research.google/blog/turbo-an-improved-rainbow-colormap-for-visualization/),
@@ -60,9 +64,55 @@ function turboColormap(t) {
   return [clampByte(r), clampByte(g), clampByte(b)];
 }
 
-export function amplitudeToColor(value) {
-  const t = Math.max(0, Math.min(1, value / 255));
-  return turboColormap(t);
+// RF waterfall levels (v178): Turbo runs from 0 up to S9, then a "hot"
+// tail goes red, orange, yellow and white at S9+60 dB. The scope's raw
+// sample values aren't calibrated in S-units, so the sample value at S9
+// and at S9+60 come from the server (SCOPE_S9_LEVEL, SCOPE_TOP_LEVEL in
+// the connect snapshot as scopeLevels). These defaults assume the
+// IC-7300's samples run 0 to 160 at about 1 dB a step; not yet checked
+// against a real signal.
+export const DEFAULT_SCOPE_LEVELS = Object.freeze({ s9: 100, top: 160 });
+
+// The tail above S9: from Turbo's own top colour to white, through a
+// brighter red, orange and yellow, so brightness keeps climbing.
+const HOT_TAIL = [
+  [0, turboColormap(1)],
+  [1 / 3, [255, 40, 20]],
+  [2 / 3, [255, 210, 60]],
+  [1, [255, 255, 255]],
+];
+function hotTailColor(t) {
+  const x = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < HOT_TAIL.length; i++) {
+    const [t1, c1] = HOT_TAIL[i];
+    if (x <= t1) {
+      const [t0, c0] = HOT_TAIL[i - 1];
+      const f = (x - t0) / (t1 - t0);
+      return c0.map((v, k) => Math.round(v + (c1[k] - v) * f));
+    }
+  }
+  return [255, 255, 255];
+}
+
+/** Checks {s9, top} sample levels: whole numbers, 0 < s9 < top <= 255. Returns them, or null. */
+export function validScopeLevels(levels) {
+  const s9 = Number(levels?.s9);
+  const top = Number(levels?.top);
+  if (!Number.isInteger(s9) || !Number.isInteger(top) || s9 < 1 || top > 255 || top <= s9) return null;
+  return { s9, top };
+}
+
+/**
+ * Waterfall colour for one raw sample (0-255).
+ * With levels ({s9, top}): Turbo from 0 to s9, then the hot tail to white
+ * at top (the RF scope). Without: Turbo over the whole 0-255 range (the
+ * FT8/digital audio waterfall, which has no S-units).
+ */
+export function amplitudeToColor(value, levels = null) {
+  if (!levels) return turboColormap(Math.max(0, Math.min(1, value / 255)));
+  const { s9, top } = levels;
+  if (value <= s9) return turboColormap(Math.max(0, value) / s9);
+  return hotTailColor((value - s9) / (top - s9));
 }
 
 /**
@@ -216,6 +266,7 @@ export class ScopeDisplay {
     this._hellMode = false; // set via setHellMode() — see that method's doc comment
     this._guideFreqs = []; // set via setGuideFreqs()
     this._hellPrev = null; // the last Feld-Hell column drawn (the twin display's lower half)
+    this._levels = { ...DEFAULT_SCOPE_LEVELS }; // RF waterfall S9 and S9+60 sample values; see setLevels()
     this._resizeForDpr();
 
     // A single, exact source of truth for "what frequency is under this
@@ -504,7 +555,7 @@ export class ScopeDisplay {
     if (this._rttyMode) {
       this._drawRttyOffsetMarker(lo, hi);
     }
-    this._scrollWaterfall(line.points);
+    this._scrollWaterfall(line.points, this._levels);
   }
 
   /**
@@ -684,7 +735,17 @@ export class ScopeDisplay {
     ctx.restore();
   }
 
-  _scrollWaterfall(points) {
+  /**
+   * Sets the raw sample values for S9 and S9+60 on the RF waterfall (the
+   * server's SCOPE_S9_LEVEL and SCOPE_TOP_LEVEL). Bad or missing values
+   * keep the defaults.
+   * @param {{s9: number, top: number}} [levels]
+   */
+  setLevels(levels) {
+    this._levels = validScopeLevels(levels) || { ...DEFAULT_SCOPE_LEVELS };
+  }
+
+  _scrollWaterfall(points, levels = null) {
     const n = points.length;
     if (n < 1) return;
 
@@ -701,7 +762,7 @@ export class ScopeDisplay {
     const rowImage = ctx.createImageData(w, 1);
     for (let x = 0; x < w; x++) {
       const sampleIndex = Math.min(n - 1, Math.floor((x / w) * n));
-      const [r, g, b] = amplitudeToColor(points[sampleIndex]);
+      const [r, g, b] = amplitudeToColor(points[sampleIndex], levels);
       const offset = x * 4;
       rowImage.data[offset] = r;
       rowImage.data[offset + 1] = g;
