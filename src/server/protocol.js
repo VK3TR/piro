@@ -71,6 +71,8 @@ const REQUEST = {
   GET_SMETER: 'getSMeter',
   SET_SCOPE_BAND: 'setScopeBand', // {lowHz, highHz} -> tunes the scope to show that range; see ws-server.js
   SET_SCOPE_SPAN: 'setScopeSpan', // {spanHz} -> Center mode + this span (clamped to nearest preset); see ws-server.js
+  GET_RX_ANT: 'getRxAnt', // IC-7300MK2 receive loop, returns {on}
+  SET_RX_ANT: 'setRxAnt', // {on: boolean}
   SET_PREAMP: 'setPreamp', // {value: 0|1|2} -> 0=OFF, 1=Amp 1, 2=Amp 2
   SET_NOISE_REDUCTION: 'setNoiseReduction', // {on: boolean}
   SET_NOISE_BLANKER: 'setNoiseBlanker', // {on: boolean}

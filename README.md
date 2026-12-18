@@ -14,7 +14,7 @@ Hamlib, no separate audio server and no extra apps.
 Written by VK3TR. Licensed AGPL-3.0-only (see
 [Licence](#licence)).
 
-**Current build: v178.** This is the version the app shows next to its title.
+**Current build: v179.** This is the version the app shows next to its title.
 It is the `CACHE_NAME` number in `src/client/sw.js`, which goes up with every
 change to the web app.
 
@@ -598,6 +598,11 @@ From the top:
   - **Image** steps through SSTV, EasyPal and Radiofax.
 
   Each button shows the mode it is in.
+- **RX-ANT** (IC-7300MK2 only, under RX Functions) switches both receive
+  connectors together. Off uses the main antenna directly. On sends the main
+  antenna to RX-ANT OUT and receives from RX-ANT IN. An unconnected input
+  can make reception go quiet. On USB use `CIV_RADIO_MODEL=IC-7300MK2`
+  for the standard B6 address. LAN identifies the radio automatically.
 - **Receive buttons**: **P.Amp** (Off, 1, 2), **NR**, **Notch** and
   **Filter** (1, 2, 3). Each press steps to the next setting. Below them
   are **HamNoise** (see [HamNoise](#hamnoise-hamnoise-button)) and
@@ -2979,7 +2984,7 @@ shapes.
 - **Control (JSON, text frames)**: requests (`getFrequency`,
   `setFrequency`, `getMode`, `setMode`, `setDataMode`, `getDataMode`,
   `setPtt`, `getSMeter`, `getSWR`, `getAlc`,
-  `setScopeBand`, `setScopeSpan`, `setPreamp`, `getPreamp`,
+  `setScopeBand`, `setScopeSpan`, `setPreamp`, `getPreamp`, `getRxAnt`, `setRxAnt` (boolean `on`),
   `setNoiseReduction`, `getNoiseReduction`, `setNoiseBlanker`,
   `getNoiseBlanker`, `setNotch`, `getNotch`, `setFilter`, `getFilter`,
   `setTuner`, `getTuner`, `setTxPower`, `getTxPower`, `setRxGain`,
@@ -3233,6 +3238,7 @@ The test files:
                            numbers that would encode as garbage are refused
   scope.test.js           unit tests for scope waveform decoding/reassembly,
                            synthetic frames, no hardware needed
+  rx-ant.test.js          MK2 receive antenna wire format and TX guard
   civ-driver.test.js      CivDriver integration tests against a fake serial
                            transport: request/reply matching (incl. the
                            subCmd disambiguation fix), scope-line wiring,

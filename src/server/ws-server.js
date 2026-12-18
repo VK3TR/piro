@@ -56,6 +56,7 @@ const RADIO_SETTING_REQUESTS = new Set([
   REQUEST.SET_FILTER,
   REQUEST.SET_TX_POWER,
   REQUEST.SET_RX_GAIN,
+  REQUEST.SET_RX_ANT,
   REQUEST.SET_PREAMP,
   REQUEST.SET_NOISE_REDUCTION,
   REQUEST.SET_NOISE_BLANKER,
@@ -322,6 +323,7 @@ class ControlServer extends EventEmitter {
       ptt: false,
       smeter: null,
       radioAddr: this.civ.radioAddr ?? null,
+      supportsRxAnt: !!this.civ.supportsRxAnt,
       audio: null, // set via setAudioInfo() once/if an AudioBridge is attached
       scope: null, // set via setScopeInfo() once/if a ScopeBridge is attached
       screenTitle: screenTitle || 'PiRO', // static for the process lifetime, see docs/ui-notes.md
@@ -1541,6 +1543,18 @@ class ControlServer extends EventEmitter {
           }
           const span = await this.civ.centerScope(msg.spanHz);
           ws.send(makeResult(id, { span }));
+          break;
+        }
+        case REQUEST.GET_RX_ANT:
+        case REQUEST.SET_RX_ANT: {
+          if (!this.civ.supportsRxAnt) throw new Error('RX-ANT requires an IC-7300MK2');
+          if (msg.type === REQUEST.SET_RX_ANT) {
+            if (typeof msg.on !== 'boolean') throw new Error('"on" must be a boolean');
+            await this.civ.setRxAnt(msg.on);
+            ws.send(makeResult(id, { on: msg.on }));
+          } else {
+            ws.send(makeResult(id, { on: await this.civ.getRxAnt() }));
+          }
           break;
         }
         case REQUEST.SET_PREAMP: {
