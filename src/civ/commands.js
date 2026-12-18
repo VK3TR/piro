@@ -12,6 +12,7 @@ const CMD = {
   SEND_MODE: 0x04, // read operating mode
   SET_FREQ: 0x05, // set operating frequency
   SET_MODE: 0x06, // set operating mode
+  RX_ANT: 0x12, // IC-7300MK2 receive antenna loop
   LEVEL: 0x14, // various continuous level settings; see LEVEL_SUBCMD
   READ_SMETER: 0x15, // paired with SUBCMD.SMETER
   READ_TRANSCEIVER_ID: 0x19, // paired with SUBCMD.TRANSCEIVER_ID, for address auto-detect
@@ -235,6 +236,7 @@ const DEFAULT_CONTROLLER_ADDR = 0xe0;
  */
 const KNOWN_RADIO_ADDR = {
   'IC-7300': 0x94,
+  'IC-7300MK2': 0xb6,
   'IC-7610': 0x98,
   'IC-9700': 0xa2,
   'IC-705': 0xa4,

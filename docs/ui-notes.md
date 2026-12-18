@@ -6402,3 +6402,11 @@ Two fixes to the step buttons and the reconcile read-back:
   real ScopeDisplay with test lines was checked by eye. npm test and
   manual-tty-ui.js pass.
 - Service-worker cache v178.
+
+### IC-7300MK2 receive antenna loop (v179)
+
+RX Functions shows RX-ANT on an identified MK2. The switch follows the
+existing two-second poll and reads back after a click. Failed reads leave
+it disabled until the radio answers. Only bare CI-V 12 reads the loop.
+Writes use 12 00 followed by 00 or 01. The server blocks changes during TX.
+See rx-ant.test.js for wire, validation and transmit checks.

@@ -917,6 +917,37 @@ class CivDriver extends EventEmitter {
     return frame.data[0];
   }
 
+  async identifyModel() {
+    const frame = await this._send(CMD.READ_TRANSCEIVER_ID, SUBCMD.TRANSCEIVER_ID);
+    if (frame.from !== this.radioAddr || frame.to !== this.controllerAddr ||
+        frame.cmd !== CMD.READ_TRANSCEIVER_ID || frame.subCmd !== 0 || frame.data.length !== 1) {
+      throw new Error('Unexpected radio identity reply');
+    }
+    this.detectedId = frame.data[0];
+  }
+
+  get supportsRxAnt() {
+    return (this.profile?.id ?? this.detectedId) === 0xb6;
+  }
+
+  // IC-7300MK2 CI-V guide, p. 4. Only the bare command is a read.
+  async getRxAnt() {
+    if (!this.supportsRxAnt) throw new Error('RX-ANT requires an IC-7300MK2');
+    const frame = await this._send(CMD.RX_ANT);
+    this._throwIfNG(frame, 'read RX-ANT');
+    if (frame.subCmd !== 0 || frame.data.length !== 1 || frame.data[0] > 1) {
+      throw new Error('Unexpected RX-ANT reply');
+    }
+    return frame.data[0] === 1;
+  }
+
+  async setRxAnt(on) {
+    if (!this.supportsRxAnt) throw new Error('RX-ANT requires an IC-7300MK2');
+    if (typeof on !== 'boolean') throw new Error('RX-ANT requires a boolean');
+    const frame = await this._send(CMD.RX_ANT, 0, Buffer.from([Number(on)]));
+    this._throwIfNG(frame, 'set RX-ANT');
+  }
+
   /** Read the preamp's actual current value: 0=OFF, 1=Amp 1, 2=Amp 2. */
   async getPreamp() {
     return this._readSingleByteSetting(CMD.FUNCTION, FUNCTION_SUBCMD.PREAMP, 'preamp');
@@ -1278,6 +1309,7 @@ class CivDriver extends EventEmitter {
       if (frame.cmd !== CMD.READ_TRANSCEIVER_ID) {
         throw new Error('Unexpected reply while detecting radio address');
       }
+      this.detectedId = frame.subCmd === 0 && frame.data.length === 1 ? frame.data[0] : null;
       this.radioAddr = frame.from;
       return frame.from;
     } catch (err) {

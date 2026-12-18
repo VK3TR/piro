@@ -405,6 +405,17 @@ const FUNCTION_CONTROLS = [
     ],
   },
   {
+    key: 'rxAnt',
+    label: 'RX-ANT',
+    request: 'setRxAnt',
+    getRequest: 'getRxAnt',
+    paramName: 'on',
+    options: [
+      { shortLabel: 'Off', value: false },
+      { shortLabel: 'On', value: true },
+    ],
+  },
+  {
     key: 'nr',
     label: 'NR',
     request: 'setNoiseReduction',
@@ -1223,7 +1234,10 @@ link.addEventListener('connected', (event) => {
   rxGainSlider.disabled = false;
   for (const btn of Object.values(freqStepButtonEls)) btn.disabled = false;
   for (const control of FUNCTION_CONTROLS) {
-    if (control.buttonEl) control.buttonEl.disabled = false;
+    if (control.key === 'rxAnt') {
+      control.buttonEl.hidden = !data.supportsRxAnt;
+      resetRxAnt(control);
+    } else if (control.buttonEl) control.buttonEl.disabled = false;
   }
 
   if (data.audio && data.audio.enabled) {
@@ -6179,6 +6193,10 @@ for (const control of FUNCTION_CONTROLS) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'chip function-control__button';
+  if (control.key === 'rxAnt') {
+    button.hidden = true;
+    button.title = 'On connects RX-ANT IN to the receiver and routes the main antenna to RX-ANT OUT';
+  }
   button.disabled = true; // enabled once we're connected
   button.textContent = `${control.label} ${control.options[0].shortLabel}`;
   button.addEventListener('click', () => {
@@ -6379,6 +6397,14 @@ squelchButton.addEventListener('click', () => {
 });
 hamnoiseButton.insertAdjacentElement('afterend', squelchButton);
 
+function resetRxAnt(control) {
+  control.currentIndex = null;
+  control.buttonEl.disabled = true;
+  control.buttonEl.textContent = 'RX-ANT —';
+  control.buttonEl.classList.remove('chip--active');
+  control.buttonEl.removeAttribute('aria-pressed');
+}
+
 /**
  * Fetches one function control's actual current value from the radio and
  * updates its button's text to match. Called both on the periodic poll
@@ -6386,15 +6412,22 @@ hamnoiseButton.insertAdjacentElement('afterend', squelchButton);
  * reality either way rather than the state that was merely requested.
  */
 async function syncFunctionControl(control) {
+  if (control.key === 'rxAnt' && control.buttonEl.hidden) return;
   try {
     const data = await link.request(control.getRequest);
     const value = data[control.paramName];
     const index = control.options.findIndex((option) => option.value === value);
     if (index !== -1) {
+      if (control.key === 'rxAnt') {
+        control.buttonEl.disabled = false;
+        control.buttonEl.classList.toggle('chip--active', value);
+        control.buttonEl.setAttribute('aria-pressed', String(value));
+      }
       control.currentIndex = index;
       control.buttonEl.textContent = `${control.label} ${control.options[index].shortLabel}`;
     }
   } catch {
+    if (control.key === 'rxAnt') resetRxAnt(control);
     // transient — next poll will retry, matching meter polling's pattern
   }
 }

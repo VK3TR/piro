@@ -524,6 +524,10 @@ async function main() {
     console.log(`Using configured radio address 0x${civ.radioAddr.toString(16)}`);
   }
 
+  if (!lan && RADIO_MODEL === 'IC-7300MK2') {
+    await civ.identifyModel().catch((err) => console.warn('[civ] RX-ANT unavailable:', err.message));
+  }
+
   if (lan) {
     console.log('USB audio level setup skipped for LAN.');
     if (civ.timeoutWarning) console.warn(`[lan] ${civ.timeoutWarning}`);
