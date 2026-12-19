@@ -16,9 +16,12 @@ operators, so frequency tables follow the WIA band plans.
   SSTV, CW), ALSA wrappers, workers
 - `src/client/`: the PWA. Plain ES modules, no build step; `app.js` is
   the whole UI
-- `docs/`: `civ-notes.md` (radio command history and corrections),
-  `ui-notes.md` (one dated section per build), `audio-notes.md`,
-  `pwa-notes.md`, `install-debian.md`
+- `docs/`: developer notes that change with the code: `civ-notes.md`
+  (radio command history and corrections), `ui-notes.md` (one section per
+  build), `audio-notes.md`, `pwa-notes.md`
+- The user and developer documentation is in the GitHub wiki, a separate
+  git repository: `https://github.com/VK3TR/piro.wiki.git` (branch
+  `master`). README.md is a short front page that points to it.
 
 ## Testing
 - `npm test` runs everything that needs no hardware. It must pass before
@@ -42,8 +45,12 @@ operators, so frequency tables follow the WIA band plans.
   (`test/readme-version.test.js` checks they match).
 - Add a "### <title> (vN)" section at the end of `docs/ui-notes.md`:
   what changed, any real bug and its cause, the tests.
-- Update the README where it applies: feature text, the protocol
-  section, the test file list, env vars, troubleshooting.
+- Update the wiki where it applies: the feature and mode pages,
+  WebSocket-Protocol, the test file list in Testing,
+  Configuration-Reference (env vars), Troubleshooting. Clone the wiki
+  repository, edit the page, commit as below and push to `master`. A PR
+  can't carry wiki changes: push them when the PR merges, and say in the
+  PR what changed.
 - Write docs and UI text in plain, short sentences.
 
 ## Git
