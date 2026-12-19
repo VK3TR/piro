@@ -1,8 +1,8 @@
 # PiRO systemd unit template.
 #
 # Don't copy this by hand: the @USER@, @DIR@ and @NODE@ placeholders are
-# filled in by the sed command in README.md's "Running PiRO as a systemd
-# service" section, which writes the result to /etc/systemd/system/piro.service.
+# filled in by the sed command on the wiki's "Running as a Service"
+# page (https://github.com/VK3TR/piro/wiki/Running-as-a-Service), which writes the result to /etc/systemd/system/piro.service.
 #
 # All of PiRO's settings live in /etc/piro/piro.env (see deploy/piro.env.example),
 # not in this file, so upgrading the unit never overwrites your configuration.
@@ -56,8 +56,8 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # - ProtectHome, ProtectSystem=strict: PiRO runs from, and saves to, your
 #   home folder (or wherever the save folders are).
 # - SystemCallFilter, RestrictRealtime: not yet tried on a Pi.
-# If something stops working, see "Running PiRO as a systemd service" in
-# the README for how to turn one of these off.
+# If something stops working, see the wiki's "Running as a Service" page
+# for how to turn one of these off.
 
 [Install]
 WantedBy=multi-user.target

@@ -263,8 +263,8 @@ class SttBridge {
     const local = this.engine === 'whisper' && !this.config.url && this.config.serverBin && this.config.model;
     let unavailable = null;
     if (this.engine === 'deepgram') {
-      if (!this.deepgram.key) unavailable = 'Speech-to-text with Deepgram needs DEEPGRAM_API_KEY. See the README.';
-    } else if (!this.config.url && !local) unavailable = 'Speech-to-text is not set up on this server: set STT_WHISPER_SERVER and STT_MODEL (or STT_URL), or DEEPGRAM_API_KEY. See the README.';
+      if (!this.deepgram.key) unavailable = 'Speech-to-text with Deepgram needs DEEPGRAM_API_KEY. See the wiki, Optional Components.';
+    } else if (!this.config.url && !local) unavailable = 'Speech-to-text is not set up on this server: set STT_WHISPER_SERVER and STT_MODEL (or STT_URL), or DEEPGRAM_API_KEY. See the wiki, Optional Components.';
     else if (!Number.isInteger(rate / 8000) || rate < RATE) unavailable = `Speech-to-text needs an audio rate that is a multiple of 16 kHz (this server uses ${rate} Hz).`;
     this.unavailable = unavailable;
     this.local = !!local;

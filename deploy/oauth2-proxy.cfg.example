@@ -1,5 +1,5 @@
 # oauth2-proxy for PiRO, signing in through a WordPress site with the
-# OpenID Connect Server plugin. See docs/login-wordpress.md.
+# OpenID Connect Server plugin. See https://github.com/VK3TR/piro/wiki/WordPress-Login
 # Change the lines marked CHANGE.
 
 http_address = "127.0.0.1:4180"   # Caddy passes requests here
@@ -15,7 +15,7 @@ redirect_url = "https://radio.example.org/oauth2/callback"   # CHANGE: same as i
 scope = "openid profile"          # the plugin offers only these; "email" would be refused
 email_domains = ["*"]             # members use any email provider
 
-cookie_secret = "CHANGE: see docs/login-wordpress.md"
+cookie_secret = "CHANGE: see the WordPress Login wiki page"
 cookie_secure = true
 
 # Go straight to the club's login page, without oauth2-proxy's own button.

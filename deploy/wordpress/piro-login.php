@@ -4,7 +4,7 @@
  * Description: Lets members log in to the club's PiRO through the OpenID Connect Server plugin.
  *
  * Copy this file to wp-content/mu-plugins/ on the WordPress site and change
- * the values marked CHANGE. See docs/login-wordpress.md in PiRO.
+ * the values marked CHANGE. See https://github.com/VK3TR/piro/wiki/WordPress-Login
  */
 
 // The PiRO client. oauth2-proxy uses the same id, secret and redirect URL.
