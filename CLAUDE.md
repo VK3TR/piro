@@ -19,9 +19,12 @@ operators, so frequency tables follow the WIA band plans.
 - `docs/`: developer notes that change with the code: `civ-notes.md`
   (radio command history and corrections), `ui-notes.md` (one section per
   build), `audio-notes.md`, `pwa-notes.md`
-- The user and developer documentation is in the GitHub wiki, a separate
-  git repository: `https://github.com/VK3TR/piro.wiki.git` (branch
-  `master`). README.md is a short front page that points to it.
+- `wiki/`: the user and developer documentation, one file per GitHub wiki
+  page (`Home.md`, `_Sidebar.md`, `Installing.md`...). On every push to
+  main, `.github/workflows/wiki.yml` copies the folder to the wiki
+  (`VK3TR/piro.wiki.git`), replacing what is there. Never edit the wiki
+  itself. README.md is a short front page that points to the wiki.
+  `test/wiki-links.test.js` checks the links between pages.
 
 ## Testing
 - `npm test` runs everything that needs no hardware. It must pass before
@@ -45,12 +48,11 @@ operators, so frequency tables follow the WIA band plans.
   (`test/readme-version.test.js` checks they match).
 - Add a "### <title> (vN)" section at the end of `docs/ui-notes.md`:
   what changed, any real bug and its cause, the tests.
-- Update the wiki where it applies: the feature and mode pages,
-  WebSocket-Protocol, the test file list in Testing,
-  Configuration-Reference (env vars), Troubleshooting. Clone the wiki
-  repository, edit the page, commit as below and push to `master`. A PR
-  can't carry wiki changes: push them when the PR merges, and say in the
-  PR what changed.
+- Update the wiki pages in `wiki/` where it applies, in the same PR: the
+  feature and mode pages, WebSocket-Protocol.md, the test file list in
+  Testing.md, Configuration-Reference.md (env vars), Troubleshooting.md.
+  Link between pages by page name (`[CW](CW)`, `[x](Page#heading)`), and
+  to repository files with full GitHub URLs.
 - Write docs and UI text in plain, short sentences.
 
 ## Git

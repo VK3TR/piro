@@ -6417,6 +6417,11 @@ See rx-ant.test.js for wire, validation and transmit checks.
   sidebar. The README is a short front page: what PiRO is, the build
   number, the warning, a quick start, contributing, credits and the
   licence, with links to the wiki pages.
+- The pages live in the repository's `wiki/` folder, one file per page.
+  On every push to main that changes it, `.github/workflows/wiki.yml`
+  copies the folder to the wiki (`VK3TR/piro.wiki.git`) with the
+  workflow's own token, replacing what is there. So doc changes go in the
+  same pull request as the code, and nobody edits the wiki directly.
 - The README's sections became wiki pages, word for word, with their
   links rewritten: links between sections point at the right page and
   heading, and links to repository files are absolute GitHub links. A
@@ -6428,6 +6433,10 @@ See rx-ant.test.js for wire, validation and transmit checks.
   "not set up" messages point to the wiki instead of the README.
 - The developer notes that change with the code (civ-notes, ui-notes,
   audio-notes, pwa-notes, icom-lan-sources) stay in docs/.
-- Tests: npm test passes (readme-version.test.js still checks the README's
-  build line).
+- Tests: new wiki-links.test.js checks the pages: every link between
+  pages lands on a page and a heading that exist, links to repository
+  files name files that exist, and every page is in the sidebar. It was
+  checked with a broken page link, heading and file. npm test passes
+  (readme-version.test.js still checks the README's build line). The
+  workflow has not run yet: it first runs when this merges.
 - Service-worker cache v180.

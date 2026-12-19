@@ -61,9 +61,9 @@ change; it needs no radio. See
 [Contributing](https://github.com/VK3TR/piro/wiki/Contributing) for what
 every change needs.
 
-The wiki is a separate git repository
-(`https://github.com/VK3TR/piro.wiki.git`), so a pull request can't change
-it. If your change needs the wiki updated, say so in the pull request.
+The wiki's pages are the files in [`wiki/`](wiki/). Change them in the same
+pull request as the code. When it merges to `main`, a workflow publishes
+them to the wiki. Edits made in the wiki's web editor are overwritten.
 
 Developer notes that change with the code stay in [`docs/`](docs/): the
 radio command history (`civ-notes.md`), one section per build
