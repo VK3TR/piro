@@ -49,6 +49,7 @@ const TIMEOUT_MS = 15000;
 const MAX_ASSOCIATIONS = 12;
 const HISTORY = 500; // sent packets kept for retransmit requests
 const AUDIO_CHUNK = 1364; // bytes of audio per packet, as wfview sends
+const METER_REPLY_TIMEOUT_MS = 100; // emulation: fall back to the next paced meter read if one gets no reply
 const LOGIN_FAILURES = 5; // then that address is ignored for LOCKOUT_MS
 const LOCKOUT_MS = 60000;
 const CIV_QUEUE = 64; // frames held while PiRO is pausing
@@ -67,6 +68,59 @@ function cleanName(buf) {
   return cstring(buf).toString('latin1').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 16);
 }
 
+// Rewrite the CI-V address byte in each FE FE .. FD frame of `buf`: replace a
+// byte equal to `from` with `to` at the destination ('to') or sender ('from')
+// position. The 0x19 00 "read id" reply carries the model's default address
+// (not the configured bus address), so on a reply (which === 'from') its model
+// field is rewritten to the advertised model regardless of the bus address. Returns a copy; `buf` is unchanged. Used so a
+// emulated radio address (advertisedAddr) reaches the real radio and back.
+function remapCivAddr(buf, which, from, to) {
+  const out = Buffer.from(buf);
+  let i = 0;
+  while (i + 4 < out.length) {
+    if (out[i] === 0xfe && out[i + 1] === 0xfe) {
+      const idx = which === 'to' ? i + 2 : i + 3;
+      if (out[idx] === from) out[idx] = to;
+      let j = i + 4;
+      while (j < out.length && out[j] !== 0xfd) j++;
+      if (which === 'from' && out[i + 4] === 0x19 && out[i + 5] === 0x00 && i + 6 < j) out[i + 6] = to;
+      i = j + 1;
+    } else i++;
+  }
+  return out;
+}
+
+// Emulation: the networked MK2 advertises its digital-audio TX drive as the
+// "LAN MOD level" parameter (CI-V 1A 05 00 83); the real IC-7300 has no 0x83
+// and takes its digital drive from "MOD input level from USB" (1A 05 00 65).
+// The value is the same 0-255 BCD field, only the parameter number differs,
+// so a client's "LAN input gain" slider can drive the real USB MOD level
+// (and read back in sync) if we rewrite that one parameter byte each way.
+const LAN_MOD_PARAM = 0x83;
+const USB_MOD_PARAM = 0x65;
+const IC7300_ADDR = 0x94;    // backend whose digital TX drive is "MOD input level from USB" (00 65)
+const IC7300MK2_ADDR = 0xb6; // emulated model whose "LAN MOD level" (00 83) maps onto it
+
+// Rewrite the low parameter byte of any `1A 05 00 <fromParam>` frame in `buf`
+// to `toParam`, walking frames the same way remapCivAddr does. Returns a copy;
+// `buf` is unchanged. Only meaningful when emulating.
+function remapCivParam(buf, fromParam, toParam) {
+  const out = Buffer.from(buf);
+  let i = 0;
+  while (i + 4 < out.length) {
+    if (out[i] === 0xfe && out[i + 1] === 0xfe) {
+      let j = i + 4;
+      while (j < out.length && out[j] !== 0xfd) j++;
+      if (out[i + 4] === 0x1a && out[i + 5] === 0x05 && i + 7 < j &&
+          out[i + 6] === 0x00 && out[i + 7] === fromParam) {
+        out[i + 7] = toParam;
+      }
+      i = j + 1;
+    } else i++;
+  }
+  return out;
+}
+
 class IcomLanServer extends EventEmitter {
   /**
    * @param {object} opts
@@ -82,13 +136,19 @@ class IcomLanServer extends EventEmitter {
    * @param {number} [opts.txLimitMs=600000]
    * @param {number} [opts.timeoutMs=15000]
    */
-  constructor({ civ, controlServer, audioBridge = null, port = DEFAULT_PORT, host = '0.0.0.0', username, password, radioName = 'IC-7300', radioAddr, txLimitMs = TX_LIMIT_MS, timeoutMs = TIMEOUT_MS }) {
+  constructor({ civ, controlServer, audioBridge = null, port = DEFAULT_PORT, host = '0.0.0.0', username, password, radioName = 'IC-7300', radioAddr, emulateAddr, txLimitMs = TX_LIMIT_MS, timeoutMs = TIMEOUT_MS }) {
     super();
     if (!civ || !controlServer) throw new Error('IcomLanServer requires opts.civ and opts.controlServer');
     passcode(username); // 1-16 printable ASCII characters, or throws
     passcode(password);
     Object.assign(this, { civ, controlServer, audioBridge, port, host, radioName, txLimitMs, timeoutMs });
     this._radioAddr = radioAddr;
+    // Optional CI-V address advertised instead of the radio's own, so a client
+    // that detects the model from the address (e.g. SDR-Control picks network
+    // vs USB audio by model) can be told this is a networked radio such as the
+    // IC-7300MK2 (0xB6). CI-V is translated both ways so the real radio still
+    // answers at its own address.
+    this._emulateAddr = (typeof emulateAddr === 'number' && emulateAddr >= 0 && emulateAddr <= 0xff) ? emulateAddr : undefined;
     this._user = cstring(passcode(username));
     this._pass = cstring(passcode(password));
     this._passPlain = Buffer.from(password, 'latin1');
@@ -108,6 +168,19 @@ class IcomLanServer extends EventEmitter {
 
   get radioAddr() {
     return this._radioAddr ?? this.civ.radioAddr ?? 0x94;
+  }
+
+  // The CI-V address clients are told. When emulating this differs from the
+  // real radio address, and CI-V is remapped in _fromClient/_toClient.
+  get advertisedAddr() {
+    return this._emulateAddr ?? this.radioAddr;
+  }
+
+  // The LAN-MOD (00 83) <-> USB-MOD (00 65) swap is IC-7300-specific: apply it
+  // only when a real IC-7300 backend emulates an IC-7300MK2. An MK2 backend has
+  // a native 00 83, so its MOD commands must pass through untouched.
+  get _translateModLevel() {
+    return this._emulateAddr === IC7300MK2_ADDR && this.radioAddr === IC7300_ADDR;
   }
 
   /** Binds the three ports. Resolves with {control, civ, audio}. */
@@ -213,7 +286,7 @@ class IcomLanServer extends EventEmitter {
     r.write(this.radioName.slice(0, 31), 0x10, 'latin1');
     r.write('ICOM_VAUDIO', 0x30, 'latin1');
     r.writeUInt16LE(0x073f, 0x50); // wired network
-    r[0x52] = this.radioAddr;
+    r[0x52] = this.advertisedAddr;
     r.writeUInt16LE(0x8b01, 0x53); // every receive rate
     r.writeUInt16LE(this.audioBridge ? 0x8b01 : 0, 0x55); // every transmit rate, if there is audio
     r[0x57] = 0x01;
@@ -502,7 +575,8 @@ class IcomLanServer extends EventEmitter {
 
   /** CI-V from the client: watched for transmitting, then to the radio. */
   _fromClient(control, bytes) {
-    for (const f of new FrameParser().push(bytes)) {
+    const frames = [...new FrameParser().push(bytes)];
+    for (const f of frames) {
       if (f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) this._keyed(control, f.data[0] === 1);
       else if (f.cmd === 0x17) {
         if (f.payload[0] === 0xff) control.tx.cwUntil = 0;
@@ -510,11 +584,85 @@ class IcomLanServer extends EventEmitter {
         this._updateTx(control);
       }
     }
+    // Emulating a networked radio: the client (e.g. SDR-Control) polls the
+    // meters (15 xx) as fast as a LAN link allows. The real radio's CI-V is a
+    // half-duplex serial bus, so that flood collides with itself and the
+    // scope and the radio drops most replies (ALC worst, mid-burst). Pace the
+    // meter reads request/response -- one on the bus at a time, like PiRO's
+    // own queue -- so each gets answered. Everything else (PTT, frequency,
+    // scope) passes straight through.
+    if (this._emulateAddr != null && frames.length === 1 && frames[0].cmd === 0x15) {
+      this._queueMeter(control, frames[0].subCmd, bytes);
+      return;
+    }
+    // Emulation: a LAN-MOD-level READ (1A 05 00 83 with no value) is translated
+    // to the USB-MOD param on the way out; note it so its reply -- which comes
+    // back as the USB-MOD param -- is mapped back, while a client's own native
+    // USB-MOD read is left alone (see _toClient).
+    if (this._translateModLevel) {
+      for (const f of frames) {
+        if (f.cmd === 0x1a && f.subCmd === 0x05 && f.data.length === 2 &&
+            f.data[0] === 0x00 && f.data[1] === LAN_MOD_PARAM) {
+          control.modReads = (control.modReads || 0) + 1;
+        }
+      }
+    }
+    this._writeToRadio(bytes);
+  }
+
+  _writeToRadio(bytes) {
     try {
-      this.civ.writePassthrough(bytes);
+      let out = bytes;
+      if (this._emulateAddr != null) {
+        out = remapCivAddr(out, 'to', this._emulateAddr, this.radioAddr);
+        if (this._translateModLevel) out = remapCivParam(out, LAN_MOD_PARAM, USB_MOD_PARAM);
+      }
+      this.civ.writePassthrough(out);
     } catch (err) {
       console.error(`[icom-lan-server] to the radio: ${err.message}`);
     }
+  }
+
+  // Paced meter polling (emulation). Keep at most one meter read on the bus;
+  // re-queue distinct meters round-robin as the client re-polls, sending the
+  // next only once its reply (or NG, or a short timeout) has come back.
+  _queueMeter(control, sub, bytes) {
+    let m = control.meter;
+    if (!m) m = control.meter = { order: [], pending: new Set(), latest: new Map(), busy: false, outstanding: null, timer: null };
+    m.latest.set(sub, bytes);
+    if (!m.pending.has(sub)) {
+      m.pending.add(sub);
+      m.order.push(sub);
+    }
+    this._pumpMeter(control);
+  }
+
+  _pumpMeter(control) {
+    const m = control.meter;
+    if (!m || m.busy || m.order.length === 0 || !control.active) return;
+    const sub = m.order.shift();
+    m.pending.delete(sub);
+    m.busy = true;
+    m.outstanding = sub;
+    m.timer = setTimeout(() => {
+      m.busy = false;
+      m.outstanding = null;
+      m.timer = null;
+      this._pumpMeter(control);
+    }, METER_REPLY_TIMEOUT_MS);
+    this._writeToRadio(m.latest.get(sub));
+  }
+
+  _meterReplied(control, sub) {
+    const m = control.meter;
+    if (!m || !m.busy || m.outstanding !== sub) return;
+    if (m.timer) {
+      clearTimeout(m.timer);
+      m.timer = null;
+    }
+    m.busy = false;
+    m.outstanding = null;
+    this._pumpMeter(control);
   }
 
   /** CI-V from the radio: to the client that has it. */
@@ -523,6 +671,25 @@ class IcomLanServer extends EventEmitter {
     if (!control || !control.active) return;
     // The radio saying whether it is transmitting (an answer to 1C 00).
     if (raw.length === 8 && raw[4] === 0x1c && raw[5] === 0x00 && (raw[6] === 0 || raw[6] === 1)) this._keyed(control, raw[6] === 1, true);
+    // Emulation: only a meter reply (15 <sub>) for the meter currently on the
+    // bus releases the paced queue. An NG (fa) carries no subcommand and the
+    // client's unsupported commands NG constantly, so an NG must not advance
+    // the queue; an unanswered meter falls through to the short timeout.
+    if (this._emulateAddr != null && raw[4] === 0x15) this._meterReplied(control, raw[5]);
+    // When emulating, rewrite the sender fake<-real so the client sees replies
+    // from the address it addressed.
+    let sent = raw;
+    if (this._emulateAddr != null) {
+      sent = remapCivAddr(sent, 'from', this.radioAddr, this._emulateAddr);
+      // Map a USB-MOD-level reply back to LAN MOD level only when it answers a
+      // LAN-MOD read we translated; a client's own native USB-MOD read passes
+      // through with its parameter identity intact.
+      if (this._translateModLevel && control.modReads > 0 && raw[4] === 0x1a && raw[5] === 0x05 &&
+          raw[6] === 0x00 && raw[7] === USB_MOD_PARAM) {
+        sent = remapCivParam(sent, USB_MOD_PARAM, LAN_MOD_PARAM);
+        control.modReads--;
+      }
+    }
     const c = control.civ;
     if (!c) return;
     const p = this._header(c, SIZE.CIV + raw.length);
@@ -530,7 +697,7 @@ class IcomLanServer extends EventEmitter {
     p.writeUInt16LE(raw.length, 0x11);
     c.civSeq = ((c.civSeq || 0) + 1) & 0xffff;
     p.writeUInt16BE(c.civSeq, 0x13);
-    raw.copy(p, SIZE.CIV);
+    sent.copy(p, SIZE.CIV);
     this._tracked(c, p);
   }
 
