@@ -49,7 +49,8 @@ const TIMEOUT_MS = 15000;
 const MAX_ASSOCIATIONS = 12;
 const HISTORY = 500; // sent packets kept for retransmit requests
 const AUDIO_CHUNK = 1364; // bytes of audio per packet, as wfview sends
-const METER_REPLY_TIMEOUT_MS = 100; // emulation: fall back to the next paced meter read if one gets no reply
+const BUS_REPLY_TIMEOUT_MS = 120; // emulation: send the next paced bus transaction if no reply comes back in time
+const UNKEY_RESEND_MS = 250;      // emulation: re-send an un-key once after this long, in case the first collided
 const LOGIN_FAILURES = 5; // then that address is ignored for LOCKOUT_MS
 const LOCKOUT_MS = 60000;
 const CIV_QUEUE = 64; // frames held while PiRO is pausing
@@ -584,20 +585,20 @@ class IcomLanServer extends EventEmitter {
         this._updateTx(control);
       }
     }
-    // Emulating a networked radio: the client (e.g. SDR-Control) polls the
-    // meters (15 xx) as fast as a LAN link allows. The real radio's CI-V is a
-    // half-duplex serial bus, so that flood collides with itself and the
-    // scope and the radio drops most replies (ALC worst, mid-burst). Pace the
-    // meter reads request/response -- one on the bus at a time, like PiRO's
-    // own queue -- so each gets answered. Everything else (PTT, frequency,
-    // scope) passes straight through.
-    if (this._emulateAddr != null && frames.length === 1 && frames[0].cmd === 0x15) {
-      this._queueMeter(control, frames[0].subCmd, bytes);
-      return;
-    }
-    // Emulation: a LAN-MOD-level READ (1A 05 00 83 with no value) is translated
-    // to the USB-MOD param on the way out; note it so its reply -- which comes
-    // back as the USB-MOD param -- is mapped back, while a client's own native
+    // Emulating a networked radio: SDR-Control (and similar) hammer the real
+    // radio's half-duplex CI-V bus with status reads (meters 15 xx and PTT
+    // reads 1c 00) ~14x a second, interleaved with the scope stream. If PiRO
+    // forwarded each client frame the instant it arrived, an outgoing frame
+    // -- an un-key worst of all -- could land on the wire while a reply was
+    // still coming back the other way; they collide and the radio never sees
+    // it, which is how an un-key gets lost and the rig stays keyed. So when
+    // emulating, serialize everything to the radio: at most one transaction on
+    // the bus at a time, repeated reads coalesced to the latest, keying frames
+    // given priority. Non-emulation pass-through is unchanged.
+    //
+    // A LAN-MOD-level READ (1A 05 00 83, no value) is translated to the
+    // USB-MOD param on the way out; note it so its reply -- which comes back
+    // as the USB-MOD param -- is mapped back, while a client's own native
     // USB-MOD read is left alone (see _toClient).
     if (this._translateModLevel) {
       for (const f of frames) {
@@ -607,7 +608,42 @@ class IcomLanServer extends EventEmitter {
         }
       }
     }
+    if (this._emulateAddr != null) {
+      this._paceToRadio(control, bytes, frames);
+      return;
+    }
     this._writeToRadio(bytes);
+  }
+
+  /**
+   * Serialize one client packet onto the radio's half-duplex bus (emulation
+   * only): coalesce a flood of repeated reads to the latest under one key,
+   * give keying frames priority, and keep at most one transaction outstanding.
+   * See _fromClient's note for why this matters.
+   */
+  _paceToRadio(control, bytes, frames) {
+    const f = frames.length === 1 ? frames[0] : null;
+    let key;
+    let priority = false;
+    if (f && f.cmd === 0x15) key = 'm' + f.subCmd;                                 // meter read: coalesce per meter
+    else if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length === 0) key = 'pttread'; // PTT status read: coalesce
+    else if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) { key = 'pttwrite'; priority = true; } // keying: to the latest state, jump the queue
+    else key = 'u' + (control.busSeq = (control.busSeq || 0) + 1);                 // everything else: FIFO, never coalesced
+    this._queueBus(control, key, bytes, f ? f.cmd : bytes[4], f ? f.subCmd : bytes[5], priority);
+
+    // The one frame that must never be lost: re-send an un-key once, a little
+    // later, in case the first still collided. A second un-key to an already
+    // unkeyed radio is harmless; a fresh key-down cancels the pending re-send.
+    if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) {
+      if (control.unkeyResend) { clearTimeout(control.unkeyResend); control.unkeyResend = null; }
+      if (f.data[0] === 0) {
+        const pkt = bytes;
+        control.unkeyResend = setTimeout(() => {
+          control.unkeyResend = null;
+          if (control.active) this._queueBus(control, 'pttwrite', pkt, 0x1c, 0x00, true);
+        }, UNKEY_RESEND_MS);
+      }
+    }
   }
 
   _writeToRadio(bytes) {
@@ -623,46 +659,63 @@ class IcomLanServer extends EventEmitter {
     }
   }
 
-  // Paced meter polling (emulation). Keep at most one meter read on the bus;
-  // re-queue distinct meters round-robin as the client re-polls, sending the
-  // next only once its reply (or NG, or a short timeout) has come back.
-  _queueMeter(control, sub, bytes) {
-    let m = control.meter;
-    if (!m) m = control.meter = { order: [], pending: new Set(), latest: new Map(), busy: false, outstanding: null, timer: null };
-    m.latest.set(sub, bytes);
-    if (!m.pending.has(sub)) {
-      m.pending.add(sub);
-      m.order.push(sub);
+  // Paced bus access (emulation). At most one transaction on the radio's
+  // half-duplex bus at a time: send, wait for its reply (or a short guard),
+  // then the next. Repeated reads coalesce to the latest value under one key,
+  // so a flood of the same meter doesn't back up; keying jumps the queue.
+  _queueBus(control, key, bytes, cmd, sub, priority) {
+    let m = control.bus;
+    if (!m) m = control.bus = { order: [], pending: new Set(), latest: new Map(), busy: false, outstanding: null, timer: null };
+    m.latest.set(key, { bytes, cmd, sub });
+    if (!m.pending.has(key)) {
+      m.pending.add(key);
+      if (priority) m.order.unshift(key);
+      else m.order.push(key);
+    } else if (priority) {
+      const i = m.order.indexOf(key);
+      if (i > 0) { m.order.splice(i, 1); m.order.unshift(key); }
     }
-    this._pumpMeter(control);
+    this._pumpBus(control);
   }
 
-  _pumpMeter(control) {
-    const m = control.meter;
+  _pumpBus(control) {
+    const m = control.bus;
     if (!m || m.busy || m.order.length === 0 || !control.active) return;
-    const sub = m.order.shift();
-    m.pending.delete(sub);
+    const key = m.order.shift();
+    m.pending.delete(key);
+    const item = m.latest.get(key);
+    if (!item) { this._pumpBus(control); return; }
     m.busy = true;
-    m.outstanding = sub;
+    m.outstanding = { cmd: item.cmd, sub: item.sub };
     m.timer = setTimeout(() => {
       m.busy = false;
       m.outstanding = null;
       m.timer = null;
-      this._pumpMeter(control);
-    }, METER_REPLY_TIMEOUT_MS);
-    this._writeToRadio(m.latest.get(sub));
+      this._pumpBus(control);
+    }, BUS_REPLY_TIMEOUT_MS);
+    this._writeToRadio(item.bytes);
   }
 
-  _meterReplied(control, sub) {
-    const m = control.meter;
-    if (!m || !m.busy || m.outstanding !== sub) return;
-    if (m.timer) {
-      clearTimeout(m.timer);
-      m.timer = null;
-    }
+  // A reply (or fb/fa ack) from the radio completes the outstanding
+  // transaction and releases the next. The scope stream (27) is the radio
+  // pushing data, not a reply, so it never advances the queue; a command the
+  // radio simply doesn't answer falls through to the short guard timeout.
+  _busReplied(control, raw) {
+    const m = control.bus;
+    if (!m || !m.busy || !m.outstanding) return;
+    const cmd = raw[4];
+    if (cmd === 0x27) return;
+    const o = m.outstanding;
+    let done;
+    if (cmd === 0xfb || cmd === 0xfa) done = true;
+    else if (o.cmd === 0x15) done = cmd === 0x15 && raw[5] === o.sub;
+    else if (o.cmd === 0x1c) done = cmd === 0x1c;
+    else done = cmd === o.cmd;
+    if (!done) return;
+    if (m.timer) { clearTimeout(m.timer); m.timer = null; }
     m.busy = false;
     m.outstanding = null;
-    this._pumpMeter(control);
+    this._pumpBus(control);
   }
 
   /** CI-V from the radio: to the client that has it. */
@@ -671,11 +724,11 @@ class IcomLanServer extends EventEmitter {
     if (!control || !control.active) return;
     // The radio saying whether it is transmitting (an answer to 1C 00).
     if (raw.length === 8 && raw[4] === 0x1c && raw[5] === 0x00 && (raw[6] === 0 || raw[6] === 1)) this._keyed(control, raw[6] === 1, true);
-    // Emulation: only a meter reply (15 <sub>) for the meter currently on the
-    // bus releases the paced queue. An NG (fa) carries no subcommand and the
-    // client's unsupported commands NG constantly, so an NG must not advance
-    // the queue; an unanswered meter falls through to the short timeout.
-    if (this._emulateAddr != null && raw[4] === 0x15) this._meterReplied(control, raw[5]);
+    // Emulation: a reply from the radio releases the paced bus for the next
+    // transaction. Now that every client frame is serialized through the
+    // queue, an fb/fa ack is the answer to our own outstanding command, so it
+    // advances the queue too (it no longer arrives unsolicited).
+    if (this._emulateAddr != null) this._busReplied(control, raw);
     // When emulating, rewrite the sender fake<-real so the client sees replies
     // from the address it addressed.
     let sent = raw;
@@ -786,6 +839,8 @@ class IcomLanServer extends EventEmitter {
     const name = `${a.clientName} (${a.address})`;
     if (!a.active) return;
     a.active = false;
+    if (a.bus && a.bus.timer) { clearTimeout(a.bus.timer); a.bus.timer = null; a.bus.busy = false; }
+    if (a.unkeyResend) { clearTimeout(a.unkeyResend); a.unkeyResend = null; }
     this.civ.off('passthrough-frame', this._onFrame);
     this.audioBridge?.capture?.off('data', this._onCapture);
     const pb = this.audioBridge?.playback;
