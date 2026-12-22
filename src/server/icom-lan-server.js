@@ -522,6 +522,9 @@ class IcomLanServer extends EventEmitter {
     }
     a.active = true;
     a.tx = { keyed: false, since: 0, cwUntil: 0 };
+    a.bus = null; // a clean bus per session; nothing survives a stream close/reopen
+    a.busSeq = 0;
+    if (a.unkeyResend) { clearTimeout(a.unkeyResend); a.unkeyResend = null; }
     this.civ.on('passthrough-frame', this._onFrame);
     const ab = this.audioBridge;
     if (ab) {
@@ -609,7 +612,7 @@ class IcomLanServer extends EventEmitter {
       }
     }
     if (this._emulateAddr != null) {
-      this._paceToRadio(control, bytes, frames);
+      this._paceToRadio(control, frames);
       return;
     }
     this._writeToRadio(bytes);
@@ -621,27 +624,34 @@ class IcomLanServer extends EventEmitter {
    * give keying frames priority, and keep at most one transaction outstanding.
    * See _fromClient's note for why this matters.
    */
-  _paceToRadio(control, bytes, frames) {
-    const f = frames.length === 1 ? frames[0] : null;
-    let key;
-    let priority = false;
-    if (f && f.cmd === 0x15) key = 'm' + f.subCmd;                                 // meter read: coalesce per meter
-    else if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length === 0) key = 'pttread'; // PTT status read: coalesce
-    else if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) { key = 'pttwrite'; priority = true; } // keying: to the latest state, jump the queue
-    else key = 'u' + (control.busSeq = (control.busSeq || 0) + 1);                 // everything else: FIFO, never coalesced
-    this._queueBus(control, key, bytes, f ? f.cmd : bytes[4], f ? f.subCmd : bytes[5], priority);
+  _paceToRadio(control, frames) {
+    // Enqueue each parsed frame as its own bus transaction. A client packet
+    // can carry several frames; handling them one at a time keeps the
+    // one-outstanding discipline and makes sure a key-down buried in a
+    // multi-frame packet still gets priority and cancels a pending un-key
+    // re-send, rather than slipping through unprioritised.
+    for (const f of frames) {
+      let key;
+      let priority = false;
+      if (f.cmd === 0x15) key = 'm' + f.subCmd;                                      // meter read: coalesce per meter
+      else if (f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length === 0) key = 'pttread'; // PTT status read: coalesce
+      else if (f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) { key = 'pttwrite'; priority = true; } // keying: to the latest state, jump the queue
+      else key = 'u' + (control.busSeq = (control.busSeq || 0) + 1);                  // everything else: FIFO, never coalesced
+      this._queueBus(control, key, f.raw, f.cmd, f.subCmd, priority);
 
-    // The one frame that must never be lost: re-send an un-key once, a little
-    // later, in case the first still collided. A second un-key to an already
-    // unkeyed radio is harmless; a fresh key-down cancels the pending re-send.
-    if (f && f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) {
-      if (control.unkeyResend) { clearTimeout(control.unkeyResend); control.unkeyResend = null; }
-      if (f.data[0] === 0) {
-        const pkt = bytes;
-        control.unkeyResend = setTimeout(() => {
-          control.unkeyResend = null;
-          if (control.active) this._queueBus(control, 'pttwrite', pkt, 0x1c, 0x00, true);
-        }, UNKEY_RESEND_MS);
+      // The one frame that must never be lost is an un-key: re-send it once a
+      // little later in case the first still collided (a second un-key to an
+      // already-unkeyed radio is harmless). A fresh key-down -- even one
+      // batched into a later packet -- cancels the pending re-send.
+      if (f.cmd === 0x1c && f.subCmd === 0x00 && f.data.length >= 1) {
+        if (control.unkeyResend) { clearTimeout(control.unkeyResend); control.unkeyResend = null; }
+        if (f.data[0] === 0) {
+          const pkt = f.raw;
+          control.unkeyResend = setTimeout(() => {
+            control.unkeyResend = null;
+            if (control.active) this._queueBus(control, 'pttwrite', pkt, 0x1c, 0x00, true);
+          }, UNKEY_RESEND_MS);
+        }
       }
     }
   }
@@ -685,6 +695,7 @@ class IcomLanServer extends EventEmitter {
     m.pending.delete(key);
     const item = m.latest.get(key);
     if (!item) { this._pumpBus(control); return; }
+    m.latest.delete(key); // dispatched: don't retain its packet (unique uN keys would leak)
     m.busy = true;
     m.outstanding = { cmd: item.cmd, sub: item.sub };
     m.timer = setTimeout(() => {
@@ -839,7 +850,12 @@ class IcomLanServer extends EventEmitter {
     const name = `${a.clientName} (${a.address})`;
     if (!a.active) return;
     a.active = false;
-    if (a.bus && a.bus.timer) { clearTimeout(a.bus.timer); a.bus.timer = null; a.bus.busy = false; }
+    // Drop the whole paced bus, not just its timer: the 0x04 "close streams
+    // but stay logged in" path reuses this association, and a transaction left
+    // queued (a key-down behind an outstanding read, say) would otherwise be
+    // pumped on reconnect and key the radio unexpectedly, even though we just
+    // unkeyed it.
+    if (a.bus) { if (a.bus.timer) clearTimeout(a.bus.timer); a.bus = null; }
     if (a.unkeyResend) { clearTimeout(a.unkeyResend); a.unkeyResend = null; }
     this.civ.off('passthrough-frame', this._onFrame);
     this.audioBridge?.capture?.off('data', this._onCapture);
